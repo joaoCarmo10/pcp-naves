@@ -62,7 +62,7 @@
 <div class="so-imprime fi-extra">
   <div class="fi-fh"><b>Itens a mais para produzir</b><span>o técnico preenche o que a peça precisa e não está no projeto (ex.: luva 16 mm no consolo C1)</span></div>
   <table><thead><tr><th style="width:34%">Item</th><th style="width:30%">Onde vai</th><th style="width:10%">Qtd</th><th>Quem</th></tr></thead>
-  <tbody>{% for _ in range(4) %}<tr><td></td><td></td><td></td><td></td></tr>{% endfor %}</tbody></table>
+  <tbody>{% for _ in range(3) %}<tr><td></td><td></td><td></td><td></td></tr>{% endfor %}</tbody></table>
 </div>
 {% if pode_qtd %}
 <div class="fi-novo nao-imprime">
@@ -191,8 +191,10 @@
   .fi-opcoes,.fi-opcoes label{font-size:11pt}
   .fi-fb{font-size:11pt}.fi-fb td{padding:4px 6px}
   .fi-dif span{width:22px;height:22px;line-height:20px;font-size:10pt}.fi-dif input:checked+span{background:none;color:#000;border:2px solid #000}
-  .fi-extra{break-inside:avoid}.fi-extra th{font-size:9pt}.fi-extra td{height:9mm}
-  .fi-fam,.fi-lin,.fi-fb tr{break-inside:avoid}.fi-ass{margin-top:22px}
+  .fi-grade{gap:4px}.fi-grade>div,.fi-grade>label{padding:2px 8px}.fi-fam{margin-bottom:4px}.fi-fh{padding:2px 8px}
+  .fi-cab{padding-bottom:4px}.fi-obs{margin-top:6px}.fi-obs textarea{height:12mm}.fi-fb td{padding:2px 6px}
+  .fi-extra{break-inside:avoid}.fi-extra th{font-size:9pt}.fi-extra td{height:8mm}
+  .fi-fam,.fi-lin,.fi-fb tr{break-inside:avoid}.fi-ass{margin-top:16px}
   textarea{border:1px solid #bbb;font-size:11pt}
 }
 </style>
