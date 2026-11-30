@@ -57,6 +57,12 @@ with SessionLocal() as _db:
     fm.completar(_db)
     pl.completar_prioridades(_db)
     acesso.carga_inicial(_db)
+    from . import ficha as _fch
+    from .models import Config as _Cfg
+    if (_c := _db.get(_Cfg, "complementos_regra")) is None or _c.valor != "por_unidade_v1":   # uma vez, nos dados já gravados
+        if _fch.reaplicar_por_unidade(_db) is not None:
+            _db.merge(_Cfg(chave="complementos_regra", valor="por_unidade_v1"))
+            _db.commit()
 
 
 def conferencia_alerta() -> str:

@@ -142,6 +142,7 @@ def importar_banco(db: Session, conteudo: bytes) -> dict:
             # como o Plannix guardou a quantidade: nº de linhas/listas, menor e maior quantidade por lista, unidades da peça
             "linhas": int(_f(r.get("Linhas")) or 0), "listas": int(_f(r.get("Listas")) or 0),
             "qmin": _f(r.get("Qtd mín")), "qmax": _f(r.get("Qtd máx")), "unid": int(_f(r.get("Unidades")) or 0)}.items() if v}
+    tipos_total = por_unidade(db, g)
     atuais = {c.codigo: c for c in db.scalars(select(ComplementoPeca).where(ComplementoPeca.codigo.in_(list(g) or [""])))}
     agora = datetime.now()
     for cod, x in g.items():
@@ -152,7 +153,51 @@ def importar_banco(db: Session, conteudo: bytes) -> dict:
             db.add(c)
     db.commit()
     return {"pecas": len(g), "com_itens": sum(1 for x in g.values() if x["itens"]),
-            "itens": sum(len(x["itens"]) for x in g.values())}
+            "itens": sum(len(x["itens"]) for x in g.values()), "tipos_total": tipos_total}
+
+
+def por_unidade(db: Session, g: dict) -> list[str]:
+    """O Plannix guarda a quantidade de alguns tipos de complemento como total do tipo de peça (LA de laje, bandeira,
+    tubo de içamento...) e de outros por unidade (neoprene, consolo, inserto). O tipo é tratado como "total" quando,
+    nas peças com mais de uma unidade, a quantidade dá número inteiro de vezes as unidades em 80% ou mais dos casos
+    (mínimo 10 peças). Nesses tipos a ficha mostra quantidade ÷ unidades; se a conta não fecha, fica "conferir"."""
+    from collections import defaultdict
+    un_app = {}
+    if any(not d.get("unid") for x in g.values() for d in x["det"].values()):
+        from collections import Counter
+        linhas = db.execute(select(Peca.codigo, Peca.obra_id, Peca.peca)).all()
+        n = Counter((o, pc) for _, o, pc in linhas)
+        un_app = {c: n[(o, pc)] for c, o, pc in linhas}
+    for x in g.values():          # idempotente: volta ao número do Plannix antes de decidir de novo
+        for nome, d in x["det"].items():
+            if "total_tipo" in d:
+                x["itens"][nome] = d.pop("total_tipo")
+            d.pop("aprox", None), d.pop("conferir", None)
+    casos = defaultdict(lambda: [0, 0])
+    for cod, x in g.items():
+        for nome, d in x["det"].items():
+            d.setdefault("unid", un_app.get(cod, 0))
+            q, u = x["itens"].get(nome) or 0, d.get("unid") or 0
+            if u > 1 and q:
+                casos[d.get("tipo", "")][1] += 1
+                casos[d.get("tipo", "")][0] += (q / u >= 1 and abs(q / u - round(q / u)) < 1e-6)
+    total = sorted(t for t, (k, n) in casos.items() if t and n >= 10 and k / n >= 0.8)
+    for x in g.values():
+        for nome, d in x["det"].items():
+            q, u = x["itens"].get(nome) or 0, d.get("unid") or 0
+            if d.get("tipo") not in total or u <= 1 or not q:
+                continue
+            r = q / u
+            d["total_tipo"] = q
+            if abs(r - round(r)) < 1e-6:
+                x["itens"][nome] = round(r)
+            elif round(r) >= 1 and abs(r - round(r)) <= 0.15:      # unidade cancelada depois da lista: arredonda e avisa
+                x["itens"][nome] = round(r)
+                d["aprox"] = True
+            else:
+                x["itens"][nome] = None
+                d["conferir"] = True
+    return total
 
 
 # tipo do complemento no Plannix (PJTIPOCOMPLEMENTO) -> família na ficha
@@ -190,33 +235,49 @@ def descricao_item(det: dict | None) -> str:
     d = det or {}
     partes = [f"det. {d['det']}" if d.get("det") else "", d.get("mat", ""), d.get("dim", ""),
               f"{d['peso']:.2f} kg".replace(".", ",") if d.get("peso") else ""]
+    if d.get("total_tipo"):
+        t = f"{d['total_tipo']:g}".replace(".", ",")
+        partes.append(f"Plannix: {t} para as {d.get('unid')} unidades do tipo, conferir no projeto" if d.get("conferir") else
+                      f"Plannix: {t} para as {d.get('unid')} unidades do tipo{' (conta não fecha exata, conferir)' if d.get('aprox') else ''}")
     return " · ".join(x for x in partes if x)
 
 
+def reaplicar_por_unidade(db: Session) -> list[str] | None:
+    """Aplica a regra de quantidade por unidade nos complementos já gravados (sem esperar o notebook mandar de novo)."""
+    import json as _json
+    from .models import Config
+    cs = list(db.scalars(select(ComplementoPeca).where(ComplementoPeca.origem == "banco")))
+    if not cs:
+        return None
+    g = {c.codigo: {"itens": dict(c.itens or {}), "det": {k: dict(v or {}) for k, v in (c.detalhes or {}).items()}} for c in cs}
+    total = por_unidade(db, g)
+    for c in cs:
+        c.itens, c.detalhes = g[c.codigo]["itens"], g[c.codigo]["det"]
+    cfg = db.get(Config, "complementos_banco")
+    if cfg and cfg.valor:
+        v = _json.loads(cfg.valor)
+        v["tipos_total"] = total
+        cfg.valor = _json.dumps(v)
+    db.commit()
+    return total
+
+
 def resumo_tipos(db: Session) -> list[dict]:
-    """Por tipo de complemento do Plannix: em quantas peças aparece, quais itens e em que produtos (pilar, viga, laje...)."""
+    """Por tipo de complemento do Plannix: em quantas peças aparece, quais itens, em que produtos (pilar, viga, laje...)
+    e se a quantidade vem por unidade ou como total do tipo de peça."""
     from collections import Counter, defaultdict
-    linhas_p = db.execute(select(Peca.codigo, Peca.produto, Peca.obra_id, Peca.peca)).all()
-    prod = {c: pr for c, pr, _, _ in linhas_p}
-    n_un = Counter((o, pc) for _, _, o, pc in linhas_p)
-    un_de = {c: n_un[(o, pc)] for c, _, o, pc in linhas_p}
-    diag = defaultdict(lambda: [0, 0, Counter(), Counter(), Counter(), Counter()])   # tipo -> [qtd = nº de unidades, peças com mais de 1 unidade, qtds]
-    pecas, itens, produtos, ex = Counter(), defaultdict(Counter), defaultdict(Counter), {}
+    import json as _json
+    from .models import Config
+    cfg = db.get(Config, "complementos_banco")
+    total = set((_json.loads(cfg.valor).get("tipos_total") or []) if cfg and cfg.valor else [])
+    prod = dict(db.execute(select(Peca.codigo, Peca.produto)).all())
+    pecas, itens, produtos, ex, conf = Counter(), defaultdict(Counter), defaultdict(Counter), {}, Counter()
     for c in db.scalars(select(ComplementoPeca).where(ComplementoPeca.origem == "banco")):
         vistos = set()
         for nome, det in (c.detalhes or {}).items():
             t = ((det or {}).get("tipo") or "(sem tipo)").strip()
             itens[t][nome] += 1
-            q, nu = (c.itens or {}).get(nome), (det or {}).get("unid") or un_de.get(c.codigo, 0)
-            diag[t][2][q] += 1
-            if nu > 1 and q:
-                diag[t][4][round(q / nu, 2)] += 1
-                diag[t][5][(prod.get(c.codigo) or "?").strip().upper()[:5] + (" =" if q == nu else " x")] += 1
-            if (det or {}).get("listas"):
-                diag[t][3][(det["listas"] == nu, det.get("qmin") == det.get("qmax"), det["listas"] > 1)] += 1
-            if nu > 1:
-                diag[t][1] += 1
-                diag[t][0] += q == nu
+            conf[t] += bool((det or {}).get("conferir") or (det or {}).get("aprox"))
             ex.setdefault((t, nome), (c.codigo, f"{c.sigla} {c.peca}".strip(), (c.itens or {}).get(nome), (det or {}).get("un", ""), descricao_item(det)))
             if t not in vistos:
                 vistos.add(t)
@@ -224,9 +285,7 @@ def resumo_tipos(db: Session) -> list[dict]:
                 produtos[t][(prod.get(c.codigo) or "?").strip().upper()] += 1
     return [{"tipo": t, "familia": familia_do_item("", {"tipo": t}) if t != "(sem tipo)" else "", "pecas": n,
              "n_itens": len(itens[t]), "itens": itens[t].most_common(12), "produtos": produtos[t].most_common(5),
-             "ex": ex.get((t, itens[t].most_common(1)[0][0])),
-             "diag": f"qtd=unidades {diag[t][0]}/{diag[t][1]}; qtds {dict(diag[t][2].most_common(6))}; "
-                     f"listas=unid,min=max,listas>1 {dict(diag[t][3])}; razao {dict(diag[t][4].most_common(8))}; prod {dict(diag[t][5])}"}
+             "ex": ex.get((t, itens[t].most_common(1)[0][0])), "total": t in total, "conferir": conf[t]}
             for t, n in pecas.most_common()]
 
 

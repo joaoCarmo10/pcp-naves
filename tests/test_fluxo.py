@@ -1571,3 +1571,44 @@ def test_ficha_mantem_salvo_quando_item_passa_do_relatorio_para_o_banco(cliente)
     assert len(its) == 1 and its[0]["usar"] == 2 and its[0]["status"] == "Separado" and not its[0]["incluido"]
     assert any(fm == "Chapa / cantoneira" for fm, _, _ in m["grupos"])
     db.close()
+
+
+def test_complemento_total_do_tipo_vira_por_unidade(cliente):
+    """LA de laje vem do Plannix como total do tipo (3 unidades, LA = 3): a ficha mostra 1 por unidade; neoprene,
+    que vem por unidade, fica como está; conta que não fecha fica sem número e com aviso."""
+    import gzip, hashlib
+    from app.db import SessionLocal
+    from app.models import Config, ComplementoPeca
+    from app import ficha as fch
+    cliente.post("/importar", files={"arquivo": ("obra.xls", COMPLETA)})
+    db = SessionLocal()
+    db.add(Config(chave="sync_token", valor=hashlib.sha256(b"tk").hexdigest()))
+    db.commit()
+    cab = ["Código", "Sigla Obra", "Peça", "Etapa", "Tipo", "Complemento", "Quantidade", "Unidade", "Detalhe", "Material",
+           "Dim A", "Dim B", "Dim C", "Peso (kg)", "Linhas", "Listas", "Qtd mín", "Qtd máx", "Unidades",
+           "Acabamento", "Concreto", "fck Saque", "Observação", "Detalhe Peça"]
+    linhas = [cab]
+    for k in range(12):          # 4 tipos de laje com 3 unidades cada: LA = 3 (total do tipo)
+        linhas.append([str(9100 + k), "9999", f"LA{k // 3 + 1}", "", "LA", "LA", "3", "und", "", "", "1250", "200", "", "", "1", "1", "3", "3", "3", "", "", "", "", ""])
+    linhas.append(["9120", "9999", "LA9", "", "LA", "LA", "7", "und", "", "", "1250", "200", "", "", "1", "1", "7", "7", "3", "", "", "", "", ""])
+    for k in range(12):          # neoprene por unidade: 2 por pilar, 3 unidades
+        linhas.append([str(9200 + k), "9999", f"P{k // 3 + 1}", "", "Neoprene", "NP3", "2", "und", "", "", "", "", "", "", "1", "1", "2", "2", "3", "", "", "", "", ""])
+    corpo = "\n".join("\t".join(l) for l in linhas).encode("latin-1")
+    r = cliente.post("/api/complementos", content=gzip.compress(corpo),
+                     headers={"Authorization": "Bearer tk", "Content-Encoding": "gzip", "Content-Type": "text/tab-separated-values"})
+    assert r.status_code == 200 and r.json()["tipos_total"] == ["LA"], r.text
+    db.expire_all()
+    assert db.get(ComplementoPeca, "9100").itens == {"LA": 1} and db.get(ComplementoPeca, "9200").itens == {"NP3": 2}
+    assert db.get(ComplementoPeca, "9120").itens == {"LA": None} and db.get(ComplementoPeca, "9120").detalhes["LA"]["conferir"]
+    assert "Plannix: 3 para as 3 unidades do tipo" in fch.descricao_item(db.get(ComplementoPeca, "9100").detalhes["LA"])
+    assert fch.reaplicar_por_unidade(db) == ["LA"] and fch.reaplicar_por_unidade(db) == ["LA"]   # rodar de novo não divide de novo
+    db.expire_all()
+    assert db.get(ComplementoPeca, "9100").itens == {"LA": 1} and db.get(ComplementoPeca, "9100").detalhes["LA"]["total_tipo"] == 3
+    h = cliente.get("/importar").text
+    assert "total do tipo" in h and "1 a conferir" in h and "por unidade" in h
+    c = db.get(ComplementoPeca, "9120")
+    db.add(ComplementoPeca(codigo="1003", sigla="9999", peca="P1", itens=dict(c.itens), detalhes=dict(c.detalhes), dados={}, origem="banco"))
+    db.commit()
+    hf = cliente.get("/ficha/1003")
+    assert hf.status_code == 200 and "Plannix: 7 para as 3 unidades do tipo, conferir no projeto" in hf.text
+    db.close()
