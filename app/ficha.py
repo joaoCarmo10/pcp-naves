@@ -193,13 +193,22 @@ def descricao_item(det: dict | None) -> str:
 def resumo_tipos(db: Session) -> list[dict]:
     """Por tipo de complemento do Plannix: em quantas peças aparece, quais itens e em que produtos (pilar, viga, laje...)."""
     from collections import Counter, defaultdict
-    prod = dict(db.execute(select(Peca.codigo, Peca.produto)).all())
+    linhas_p = db.execute(select(Peca.codigo, Peca.produto, Peca.obra_id, Peca.peca)).all()
+    prod = {c: pr for c, pr, _, _ in linhas_p}
+    n_un = Counter((o, pc) for _, _, o, pc in linhas_p)
+    un_de = {c: n_un[(o, pc)] for c, _, o, pc in linhas_p}
+    diag = defaultdict(lambda: [0, 0, Counter()])   # tipo -> [qtd = nº de unidades, peças com mais de 1 unidade, qtds]
     pecas, itens, produtos, ex = Counter(), defaultdict(Counter), defaultdict(Counter), {}
     for c in db.scalars(select(ComplementoPeca).where(ComplementoPeca.origem == "banco")):
         vistos = set()
         for nome, det in (c.detalhes or {}).items():
             t = ((det or {}).get("tipo") or "(sem tipo)").strip()
             itens[t][nome] += 1
+            q, nu = (c.itens or {}).get(nome), un_de.get(c.codigo, 0)
+            diag[t][2][q] += 1
+            if nu > 1:
+                diag[t][1] += 1
+                diag[t][0] += q == nu
             ex.setdefault((t, nome), (c.codigo, f"{c.sigla} {c.peca}".strip(), (c.itens or {}).get(nome), (det or {}).get("un", ""), descricao_item(det)))
             if t not in vistos:
                 vistos.add(t)
@@ -207,7 +216,8 @@ def resumo_tipos(db: Session) -> list[dict]:
                 produtos[t][(prod.get(c.codigo) or "?").strip().upper()] += 1
     return [{"tipo": t, "familia": familia_do_item("", {"tipo": t}) if t != "(sem tipo)" else "", "pecas": n,
              "n_itens": len(itens[t]), "itens": itens[t].most_common(12), "produtos": produtos[t].most_common(5),
-             "ex": ex.get((t, itens[t].most_common(1)[0][0]))}
+             "ex": ex.get((t, itens[t].most_common(1)[0][0])),
+             "diag": f"qtd=unidades {diag[t][0]}/{diag[t][1]}; qtds {dict(diag[t][2].most_common(6))}"}
             for t, n in pecas.most_common()]
 
 
