@@ -1,0 +1,334 @@
+{% extends "base.html" %}
+{% block titulo %}Quadro | PCP Naves{% endblock %}
+{% block corpo %}
+<div class="qd-topo nao-imprime">
+  <div><h1 style="margin:0">Quadro de atividades</h1>
+    <p class="sub" style="margin:2px 0 0">Notas e tarefas do PCP com a gerência. No iPad, a Apple Pencil escreve no modo caneta. <span id="qd-viva" class="meta" aria-live="polite"></span></p></div>
+  {% if pode %}
+  <div class="qd-barra" role="toolbar" aria-label="Ferramentas do quadro">
+    <div class="qd-grupo" role="radiogroup" aria-label="Modo">
+      <button type="button" class="qd-modo ativo" data-modo="mover" aria-pressed="true" title="Mover e editar notas; arrastar o fundo rola o quadro">Mover</button>
+      <button type="button" class="qd-modo" data-modo="caneta" aria-pressed="false" title="Escrever e desenhar (caneta, dedo ou mouse)">Caneta</button>
+      <button type="button" class="qd-modo" data-modo="borracha" aria-pressed="false" title="Apagar traços: passe por cima">Borracha</button>
+    </div>
+    <div class="qd-grupo qd-pena" aria-label="Cor e espessura da caneta">
+      {% for c in ['#1b2a41', '#1565c0', '#c62828', '#2e7d32', '#ef6c00'] %}<button type="button" class="qd-cor{{ ' ativo' if loop.first }}" data-cor="{{ c }}" style="background:{{ c }}" aria-label="Cor {{ loop.index }}"></button>{% endfor %}
+      <select id="qd-larg" aria-label="Espessura"><option value="2">fina</option><option value="4" selected>média</option><option value="8">grossa</option><option value="18">marca-texto</option></select>
+      <label class="qd-so"><input type="checkbox" id="qd-so-caneta"> só Apple Pencil</label>
+    </div>
+    <div class="qd-grupo">
+      <button type="button" id="qd-nota">+ Nota</button>
+      <button type="button" id="qd-tarefa">+ Tarefa</button>
+      <button type="button" class="sec" id="qd-desfaz" title="Apaga o último traço que você fez">Desfazer traço</button>
+    </div>
+    <div class="qd-grupo">
+      <button type="button" class="sec" data-zoom="-1" aria-label="Diminuir zoom">−</button><span id="qd-zoomv" class="meta">100%</span><button type="button" class="sec" data-zoom="1" aria-label="Aumentar zoom">+</button>
+      <button type="button" class="sec" id="qd-lista" aria-expanded="false">Tarefas</button>
+      <button type="button" class="sec" onclick="window.print()">Imprimir</button>
+    </div>
+  </div>
+  {% else %}<p class="aviso">Seu perfil só pode ver o quadro.</p>{% endif %}
+</div>
+
+<div class="qd-area">
+  <div class="qd-rolo" id="qd-rolo">
+    <div class="qd-tam" id="qd-tam"><div class="qd-board" id="qd-board">
+      <svg id="qd-svg" class="qd-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+    </div></div>
+  </div>
+  <aside class="qd-painel nao-imprime" id="qd-painel" hidden aria-label="Lista de tarefas">
+    <div style="display:flex;justify-content:space-between;align-items:center"><b>Tarefas</b><button type="button" class="sec" id="qd-fecha">Fechar</button></div>
+    <div id="qd-tarefas"></div>
+  </aside>
+</div>
+<div class="so-imprime" id="qd-impressao"></div>
+
+<style>
+.qd-topo{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.qd-barra{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.qd-grupo{display:flex;gap:4px;align-items:center;background:#f1f4f8;border-radius:8px;padding:3px}
+.qd-grupo button{min-height:34px;padding:4px 10px}
+.qd-modo{background:#fff;color:#1b2a41;border:1px solid #c9d1dc}.qd-modo.ativo{background:var(--azul);color:#fff;border-color:var(--azul)}
+.qd-cor{width:24px;height:24px;min-height:0!important;padding:0!important;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #9aa4b2}
+.qd-cor.ativo{box-shadow:0 0 0 2px var(--azul)}
+.qd-so{display:inline-flex!important;flex-direction:row!important;align-items:center;gap:4px;font-size:12px;margin:0 4px;color:#445}.qd-so input{width:auto}
+.qd-area{display:flex;gap:10px;align-items:stretch}
+.qd-rolo{flex:1;overflow:auto;height:calc(100vh - 190px);min-height:420px;border:1px solid var(--linha);border-radius:10px;background:#fff;-webkit-overflow-scrolling:touch}
+.qd-tam{position:relative}
+.qd-board{position:absolute;left:0;top:0;width:2400px;height:1600px;transform-origin:0 0;
+  background-color:#fbfcfe;background-image:radial-gradient(#d6dce6 1px,transparent 1px);background-size:24px 24px}
+.qd-svg{position:absolute;inset:0;width:100%;height:100%;z-index:1000000;pointer-events:none}
+.qd-svg path{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.qd-board.caneta .qd-svg,.qd-board.borracha .qd-svg{pointer-events:auto;touch-action:none;cursor:crosshair}
+.qd-board.borracha .qd-svg path{pointer-events:stroke;cursor:pointer}
+.qd-n{position:absolute;display:flex;flex-direction:column;border-radius:6px;box-shadow:0 1px 3px rgba(20,30,50,.18);border:1px solid rgba(0,0,0,.08);overflow:hidden}
+.qd-n.sel{box-shadow:0 0 0 2px var(--azul2),0 2px 8px rgba(20,30,50,.2)}
+.qd-cab{display:flex;align-items:center;gap:4px;padding:3px 6px;cursor:grab;touch-action:none;font-size:11px;color:#556;background:rgba(0,0,0,.04);user-select:none}
+.qd-cab .qd-quem{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.qd-cab button{min-height:0;padding:0 5px;font-size:13px;background:none;border:none;color:#556;cursor:pointer}
+.qd-cab .qd-cores{display:flex;gap:2px}.qd-cab .qd-cores i{width:11px;height:11px;border-radius:50%;border:1px solid rgba(0,0,0,.2);cursor:pointer}
+.qd-txt{flex:1;border:none;background:transparent;resize:none;padding:6px 8px;font:inherit;font-size:14px;line-height:1.35;outline:none;color:#1b2a41}
+.qd-tar{display:flex;gap:4px;align-items:center;padding:4px 6px;border-top:1px solid rgba(0,0,0,.06);font-size:12px;flex-wrap:wrap}
+.qd-tar select,.qd-tar input{font-size:12px;padding:2px 4px;min-height:0;height:26px;border:1px solid rgba(0,0,0,.15);border-radius:4px;background:rgba(255,255,255,.7)}
+.qd-tar input[type=date]{width:128px}.qd-tar .qd-resp{flex:1;min-width:70px}
+.qd-n.feito .qd-txt{text-decoration:line-through;color:#667}
+.qd-n.atrasada{border:2px solid #c62828}
+.qd-rz{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;touch-action:none;background:linear-gradient(135deg,transparent 50%,rgba(0,0,0,.25) 50%)}
+.qd-painel{width:300px;flex:none;border:1px solid var(--linha);border-radius:10px;background:#fff;padding:10px;overflow:auto;height:calc(100vh - 190px)}
+.qd-painel h3{font-size:12px;color:#556;margin:12px 0 4px;text-transform:uppercase;letter-spacing:.03em}
+.qd-ti{display:block;width:100%;text-align:left;border:1px solid var(--linha);background:#fff;border-radius:6px;padding:6px 8px;margin-bottom:4px;cursor:pointer;color:inherit;font:inherit;font-size:13px}
+.qd-ti small{display:block;color:#778}.qd-ti.atr small{color:#c62828;font-weight:700}
+.so-imprime{display:none}
+@media (max-width:900px){.qd-painel{position:fixed;right:8px;top:70px;z-index:50;box-shadow:0 6px 24px rgba(0,0,0,.2)}}
+@media print{
+  .qd-rolo{height:auto;overflow:visible;border:none}.qd-area{display:block}.so-imprime{display:block}
+  .qd-cab button,.qd-rz,.qd-cores{display:none!important}
+  .qd-n,.qd-svg path{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  @page{size:A3 landscape;margin:8mm}
+}
+</style>
+
+<script>
+(() => {
+  const PODE = {{ 'true' if pode else 'false' }};
+  const CORES = {{ CORES|tojson }};
+  const STATUS = {{ STATUS|tojson }};
+  let itens = {{ itens|tojson }};
+  let versao = {{ v|tojson }};
+  const board = document.getElementById("qd-board"), svg = document.getElementById("qd-svg"),
+        rolo = document.getElementById("qd-rolo"), tam = document.getElementById("qd-tam");
+  let modo = "mover", cor = "#1b2a41", zoom = 1, selec = null, ocupado = false, viuCaneta = false;
+  const meus = [];   // ids de traços feitos nesta sessão (para desfazer)
+  const hoje = new Date().toISOString().slice(0, 10);
+
+  const post = async (u, b) => {
+    const r = await fetch(u, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify(b)});
+    const j = await r.json().catch(() => ({ok: false}));
+    if (!j.ok) aviso(j.erro || "Não foi possível salvar. Confira a conexão.");
+    else if (j.v) versao = j.v;
+    return j;
+  };
+  const aviso = t => { const v = document.getElementById("qd-viva"); if (v) v.textContent = t; };
+  const salvar = async dados => { const j = await post("/quadro/salvar", dados); if (j.ok) { const k = itens.findIndex(i => i.id === j.item.id); k >= 0 ? itens[k] = j.item : itens.push(j.item); } return j.item; };
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+  // ---------- tamanho e zoom
+  const ajusta = () => {
+    let W = 2400, H = 1600;
+    for (const i of itens) {
+      if (i.tipo === "traco") for (const [x, y] of (i.pontos?.p || [])) { W = Math.max(W, x + 400); H = Math.max(H, y + 400); }
+      else { W = Math.max(W, i.x + i.w + 400); H = Math.max(H, i.y + i.h + 400); }
+    }
+    board.style.width = W + "px"; board.style.height = H + "px";
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    board.style.transform = `scale(${zoom})`;
+    tam.style.width = W * zoom + "px"; tam.style.height = H * zoom + "px";
+    document.getElementById("qd-zoomv") && (document.getElementById("qd-zoomv").textContent = Math.round(zoom * 100) + "%");
+  };
+  const ponto = e => { const r = board.getBoundingClientRect(); return [(e.clientX - r.left) / zoom, (e.clientY - r.top) / zoom]; };
+
+  // ---------- traços
+  const caminho = (pts) => {
+    if (!pts.length) return "";
+    if (pts.length < 3) return `M${pts[0][0]} ${pts[0][1]} L${pts.at(-1)[0] + 0.1} ${pts.at(-1)[1] + 0.1}`;
+    let d = `M${pts[0][0]} ${pts[0][1]}`;
+    for (let k = 1; k < pts.length - 1; k++) {
+      const mx = (pts[k][0] + pts[k + 1][0]) / 2, my = (pts[k][1] + pts[k + 1][1]) / 2;
+      d += ` Q${pts[k][0]} ${pts[k][1]} ${mx.toFixed(1)} ${my.toFixed(1)}`;
+    }
+    return d + ` L${pts.at(-1)[0]} ${pts.at(-1)[1]}`;
+  };
+  const desenhaTraco = i => {
+    let p = svg.querySelector(`path[data-id="${i.id}"]`);
+    if (!p) { p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.dataset.id = i.id; svg.appendChild(p); }
+    p.setAttribute("d", caminho(i.pontos?.p || []));
+    p.setAttribute("stroke", i.pontos?.c || "#1b2a41");
+    p.setAttribute("stroke-width", i.pontos?.l || 4);
+    if ((i.pontos?.l || 4) >= 14) p.setAttribute("stroke-opacity", ".35");
+  };
+
+  let traco = null;
+  svg.addEventListener("pointerdown", e => {
+    if (!PODE) return;
+    if (e.pointerType === "pen") viuCaneta = true;
+    const soCaneta = document.getElementById("qd-so-caneta")?.checked;
+    if (modo === "borracha") { apagaEm(e); svg.setPointerCapture(e.pointerId); traco = {borracha: true}; return; }
+    if (modo !== "caneta") return;
+    if ((soCaneta || viuCaneta) && e.pointerType === "touch") return;   // palma da mão / dedo não risca quando há Apple Pencil
+    e.preventDefault();
+    svg.setPointerCapture(e.pointerId);
+    const larg = +document.getElementById("qd-larg").value;
+    const el = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    el.setAttribute("stroke", cor); el.setAttribute("stroke-width", larg);
+    if (larg >= 14) el.setAttribute("stroke-opacity", ".35");
+    svg.appendChild(el);
+    traco = {el, pts: [ponto(e)], larg, id: e.pointerId}; ocupado = true;
+  });
+  svg.addEventListener("pointermove", e => {
+    if (!traco) return;
+    if (traco.borracha) { apagaEm(e); return; }
+    if (e.pointerId !== traco.id) return;
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    for (const ev of evs) {
+      const p = ponto(ev), u = traco.pts.at(-1);
+      if (Math.hypot(p[0] - u[0], p[1] - u[1]) >= 1.5) traco.pts.push([+p[0].toFixed(1), +p[1].toFixed(1)]);
+    }
+    traco.el.setAttribute("d", caminho(traco.pts));
+  });
+  const fimTraco = async e => {
+    if (!traco) return;
+    const t = traco; traco = null; ocupado = false;
+    if (t.borracha) return;
+    if (t.pts.length < 2) t.pts.push([t.pts[0][0] + 0.5, t.pts[0][1] + 0.5]);
+    const it = await salvar({tipo: "traco", pontos: {c: cor, l: t.larg, p: t.pts}});
+    t.el.remove();
+    if (it) { desenhaTraco(it); meus.push(it.id); ajusta(); }
+  };
+  svg.addEventListener("pointerup", fimTraco); svg.addEventListener("pointercancel", fimTraco);
+
+  const apagaEm = async e => {
+    const alvo = document.elementFromPoint(e.clientX, e.clientY);
+    if (alvo && alvo.tagName === "path" && alvo.dataset.id) {
+      const id = +alvo.dataset.id; alvo.remove();
+      itens = itens.filter(i => i.id !== id);
+      await post("/quadro/apagar", {ids: [id]});
+    }
+  };
+  document.getElementById("qd-desfaz")?.addEventListener("click", async () => {
+    const id = meus.pop(); if (!id) { aviso("Nenhum traço seu para desfazer nesta sessão."); return; }
+    svg.querySelector(`path[data-id="${id}"]`)?.remove(); itens = itens.filter(i => i.id !== id);
+    await post("/quadro/apagar", {ids: [id]});
+  });
+
+  // ---------- notas e tarefas
+  const vencida = i => i.tipo === "tarefa" && i.status !== "feito" && i.prazo && i.prazo < hoje;
+  const desenhaNota = i => {
+    let n = board.querySelector(`.qd-n[data-id="${i.id}"]`);
+    const editando = n && n.contains(document.activeElement);
+    if (!n) {
+      n = document.createElement("div"); n.className = "qd-n"; n.dataset.id = i.id;
+      n.innerHTML = `<div class="qd-cab"><span class="qd-quem"></span>${PODE ? `<span class="qd-cores">${Object.entries(CORES).map(([k, v]) => `<i data-c="${k}" style="background:${v}" title="${k}"></i>`).join("")}</span><button type="button" class="qd-x" aria-label="Apagar">×</button>` : ""}</div>
+        <textarea class="qd-txt" aria-label="Texto" ${PODE ? "" : "readonly"} placeholder="${i.tipo === "tarefa" ? "Descreva a tarefa" : "Escreva a nota"}"></textarea>
+        ${i.tipo === "tarefa" ? `<div class="qd-tar"><select class="qd-st" aria-label="Status" ${PODE ? "" : "disabled"}>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
+          <input class="qd-resp" placeholder="Responsável" aria-label="Responsável" ${PODE ? "" : "readonly"}><input type="date" class="qd-prazo" aria-label="Prazo" ${PODE ? "" : "readonly"}></div>` : ""}
+        ${PODE ? '<span class="qd-rz" aria-hidden="true"></span>' : ""}`;
+      board.appendChild(n);
+      ligaNota(n);
+    }
+    Object.assign(n.style, {left: i.x + "px", top: i.y + "px", width: i.w + "px", height: i.h + "px", zIndex: i.z, background: CORES[i.cor] || i.cor || CORES.amarelo});
+    n.querySelector(".qd-quem").textContent = `${i.tipo === "tarefa" ? "Tarefa · " : ""}${i.atualizado_por || i.criado_por || ""}${i.atualizado_em ? " · " + i.atualizado_em : ""}`;
+    if (!editando) {
+      n.querySelector(".qd-txt").value = i.texto || "";
+      if (i.tipo === "tarefa") { n.querySelector(".qd-st").value = i.status || "a_fazer"; n.querySelector(".qd-resp").value = i.responsavel || ""; n.querySelector(".qd-prazo").value = i.prazo || ""; }
+    }
+    n.classList.toggle("feito", i.status === "feito");
+    n.classList.toggle("atrasada", vencida(i));
+  };
+  const item = n => itens.find(i => i.id === +n.dataset.id);
+
+  const ligaNota = n => {
+    if (!PODE) return;
+    const txt = n.querySelector(".qd-txt");
+    let tm;
+    txt.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => salvar({id: +n.dataset.id, texto: txt.value}), 700); });
+    txt.addEventListener("blur", () => { clearTimeout(tm); const i = item(n); if (i && i.texto !== txt.value) salvar({id: i.id, texto: txt.value}); });
+    n.querySelector(".qd-st")?.addEventListener("change", async e => { const it = await salvar({id: +n.dataset.id, status: e.target.value}); it && desenhaNota(it); listaTarefas(); });
+    n.querySelector(".qd-resp")?.addEventListener("change", e => salvar({id: +n.dataset.id, responsavel: e.target.value}).then(listaTarefas));
+    n.querySelector(".qd-prazo")?.addEventListener("change", async e => { const it = await salvar({id: +n.dataset.id, prazo: e.target.value}); it && desenhaNota(it); listaTarefas(); });
+    n.querySelectorAll(".qd-cores i").forEach(c => c.addEventListener("click", async () => { const it = await salvar({id: +n.dataset.id, cor: c.dataset.c}); it && desenhaNota(it); }));
+    n.querySelector(".qd-x").addEventListener("click", async () => {
+      const i = item(n); if ((i.texto || "").trim() && !confirm("Apagar esta " + (i.tipo === "tarefa" ? "tarefa" : "nota") + "?")) return;
+      n.remove(); itens = itens.filter(x => x.id !== i.id); await post("/quadro/apagar", {ids: [i.id]}); listaTarefas();
+    });
+    // arrastar pelo cabeçalho; redimensionar pelo canto
+    const arrasta = (alca, fn) => alca.addEventListener("pointerdown", e => {
+      if (e.target.closest("button, i") || modo !== "mover") return;
+      e.preventDefault(); alca.setPointerCapture(e.pointerId); ocupado = true;
+      const i = item(n), ini = ponto(e), base = {x: i.x, y: i.y, w: i.w, h: i.h};
+      selecionar(n);
+      const mv = ev => { const p = ponto(ev); fn(i, base, p[0] - ini[0], p[1] - ini[1]); n.style.left = i.x + "px"; n.style.top = i.y + "px"; n.style.width = i.w + "px"; n.style.height = i.h + "px"; };
+      const up = async () => { alca.removeEventListener("pointermove", mv); alca.removeEventListener("pointerup", up); alca.removeEventListener("pointercancel", up); ocupado = false;
+        if (i.x !== base.x || i.y !== base.y || i.w !== base.w || i.h !== base.h) { await salvar({id: i.id, x: i.x, y: i.y, w: i.w, h: i.h}); ajusta(); } };
+      alca.addEventListener("pointermove", mv); alca.addEventListener("pointerup", up); alca.addEventListener("pointercancel", up);
+    });
+    arrasta(n.querySelector(".qd-cab"), (i, b, dx, dy) => { i.x = Math.max(0, Math.round(b.x + dx)); i.y = Math.max(0, Math.round(b.y + dy)); });
+    arrasta(n.querySelector(".qd-rz"), (i, b, dx, dy) => { i.w = Math.max(140, Math.round(b.w + dx)); i.h = Math.max(100, Math.round(b.h + dy)); });
+    n.addEventListener("pointerdown", () => selecionar(n));
+  };
+  const selecionar = async n => {
+    if (selec === n) return;
+    selec?.classList.remove("sel"); selec = n; n.classList.add("sel");
+    const i = item(n), topo = Math.max(0, ...itens.filter(x => x.tipo !== "traco").map(x => x.z || 0));
+    if (PODE && i && i.z < topo) { i.z = topo + 1; n.style.zIndex = i.z; salvar({id: i.id, z: i.z}); }
+  };
+
+  const nova = async tipo => {
+    const r = rolo.getBoundingClientRect(), b = board.getBoundingClientRect();
+    const x = Math.round((r.left + r.width / 2 - b.left) / zoom - 110 + (Math.random() * 40 - 20));
+    const y = Math.round((r.top + r.height / 3 - b.top) / zoom - 70 + (Math.random() * 40 - 20));
+    const it = await salvar({tipo, x: Math.max(10, x), y: Math.max(10, y), w: tipo === "tarefa" ? 260 : 220, h: tipo === "tarefa" ? 170 : 160, cor: tipo === "tarefa" ? "azul" : "amarelo"});
+    if (it) { desenhaNota(it); ajusta(); const n = board.querySelector(`.qd-n[data-id="${it.id}"]`); selecionar(n); n.querySelector(".qd-txt").focus(); listaTarefas(); }
+  };
+  document.getElementById("qd-nota")?.addEventListener("click", () => { setModo("mover"); nova("nota"); });
+  document.getElementById("qd-tarefa")?.addEventListener("click", () => { setModo("mover"); nova("tarefa"); });
+
+  // ---------- modos, cores, zoom
+  const setModo = m => {
+    modo = m; board.classList.toggle("caneta", m === "caneta"); board.classList.toggle("borracha", m === "borracha");
+    document.querySelectorAll(".qd-modo").forEach(b => { b.classList.toggle("ativo", b.dataset.modo === m); b.setAttribute("aria-pressed", String(b.dataset.modo === m)); });
+  };
+  document.querySelectorAll(".qd-modo").forEach(b => b.addEventListener("click", () => setModo(b.dataset.modo)));
+  document.querySelectorAll(".qd-cor").forEach(b => b.addEventListener("click", () => { cor = b.dataset.cor; document.querySelectorAll(".qd-cor").forEach(x => x.classList.toggle("ativo", x === b)); if (modo !== "caneta") setModo("caneta"); }));
+  document.querySelectorAll("[data-zoom]").forEach(b => b.addEventListener("click", () => { zoom = Math.min(2, Math.max(0.3, +(zoom + 0.1 * +b.dataset.zoom).toFixed(2))); ajusta(); }));
+
+  // ---------- lista de tarefas
+  const painel = document.getElementById("qd-painel"), btnL = document.getElementById("qd-lista");
+  const listaTarefas = () => {
+    const ts = itens.filter(i => i.tipo === "tarefa");
+    const ord = (a, b) => (a.prazo || "9999").localeCompare(b.prazo || "9999");
+    document.getElementById("qd-tarefas").innerHTML = Object.entries(STATUS).map(([k, v]) => {
+      const g = ts.filter(t => (t.status || "a_fazer") === k).sort(ord);
+      return `<h3>${v} (${g.length})</h3>` + g.map(t => `<button type="button" class="qd-ti${vencida(t) ? " atr" : ""}" data-id="${t.id}">${esc((t.texto || "(sem texto)").split("\n")[0].slice(0, 80))}<small>${esc(t.responsavel || "sem responsável")}${t.prazo ? " · prazo " + t.prazo.split("-").reverse().join("/") : ""}${vencida(t) ? " · atrasada" : ""}</small></button>`).join("");
+    }).join("");
+    document.getElementById("qd-impressao").innerHTML = "<h2>Tarefas</h2>" + document.getElementById("qd-tarefas").innerHTML;
+  };
+  document.getElementById("qd-tarefas").addEventListener("click", e => {
+    const b = e.target.closest(".qd-ti"); if (!b) return;
+    const n = board.querySelector(`.qd-n[data-id="${b.dataset.id}"]`); if (!n) return;
+    const i = item(n); rolo.scrollTo({left: i.x * zoom - 60, top: i.y * zoom - 60, behavior: "smooth"}); selecionar(n);
+  });
+  const abre = v => { painel.hidden = !v; btnL?.setAttribute("aria-expanded", String(v)); };
+  btnL?.addEventListener("click", () => abre(painel.hidden));
+  document.getElementById("qd-fecha").addEventListener("click", () => abre(false));
+
+  // ---------- rolar o quadro arrastando o fundo (modo mover)
+  board.addEventListener("pointerdown", e => {
+    if (modo !== "mover" || e.target !== board || e.pointerType === "touch") return;
+    const ini = {x: e.clientX, y: e.clientY, l: rolo.scrollLeft, t: rolo.scrollTop};
+    selec?.classList.remove("sel"); selec = null;
+    const mv = ev => { rolo.scrollLeft = ini.l - (ev.clientX - ini.x); rolo.scrollTop = ini.t - (ev.clientY - ini.y); };
+    const up = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); };
+    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+  });
+
+  // ---------- desenho inicial e atualização ao vivo (a cada 10 s)
+  const tudo = () => {
+    const ids = new Set(itens.map(i => i.id));
+    board.querySelectorAll(".qd-n").forEach(n => { if (!ids.has(+n.dataset.id) && !n.contains(document.activeElement)) n.remove(); });
+    svg.querySelectorAll("path[data-id]").forEach(p => { if (!ids.has(+p.dataset.id)) p.remove(); });
+    for (const i of itens) i.tipo === "traco" ? desenhaTraco(i) : desenhaNota(i);
+    ajusta(); listaTarefas();
+  };
+  tudo();
+  const confere = async () => {
+    if (ocupado || traco) return;
+    try {
+      const j = await (await fetch("/quadro/itens", {cache: "no-store", headers: {"Accept": "application/json"}})).json();
+      if (j.v !== versao) { versao = j.v; itens = j.itens; tudo(); aviso("Atualizado às " + new Date().toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"})); }
+    } catch (e) {}
+  };
+  setInterval(confere, 10000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) confere(); });
+})();
+</script>
+{% endblock %}

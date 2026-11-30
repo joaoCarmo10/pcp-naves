@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -345,3 +345,26 @@ class FichaFab(Base):
     alteracoes: Mapped[list] = mapped_column(JSON, default=list)              # [{quando, quem, campo, de, para}]
     atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     atualizado_por: Mapped[str] = mapped_column(String(60), default="")
+
+
+class QuadroItem(Base):
+    """Quadro de atividades e anotações (PCP e gerência): notas, tarefas e traços de caneta num quadro grande."""
+    __tablename__ = "quadro_itens"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    quadro: Mapped[str] = mapped_column(String(40), default="geral")
+    tipo: Mapped[str] = mapped_column(String(10), default="nota")          # nota | tarefa | traco
+    texto: Mapped[str] = mapped_column(Text, default="")
+    cor: Mapped[str] = mapped_column(String(20), default="amarelo")
+    x: Mapped[float] = mapped_column(Float, default=0)
+    y: Mapped[float] = mapped_column(Float, default=0)
+    w: Mapped[float] = mapped_column(Float, default=220)
+    h: Mapped[float] = mapped_column(Float, default=160)
+    z: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="")           # tarefa: a_fazer | fazendo | feito
+    responsavel: Mapped[str] = mapped_column(String(60), default="")
+    prazo: Mapped[date | None] = mapped_column(Date, nullable=True)
+    pontos: Mapped[dict | None] = mapped_column(JSON, nullable=True)       # traço: {"c": cor, "l": largura, "p": [[x, y], ...]}
+    criado_por: Mapped[str] = mapped_column(String(60), default="")
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+    atualizado_por: Mapped[str] = mapped_column(String(60), default="")
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)

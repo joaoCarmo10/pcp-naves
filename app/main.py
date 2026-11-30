@@ -1448,6 +1448,35 @@ def planejar_desfazer_auto(dados: dict = Body(...), db: Session = Depends(get_db
     return {"ok": True, "n": pl.desfazer_auto(db, r)}
 
 
+@app.get("/quadro", response_class=HTMLResponse)
+def quadro_tela(request: Request, db: Session = Depends(get_db)):
+    """Quadro de atividades e notas compartilhado (PCP e gerência), com caneta para iPad."""
+    from . import quadro as qd
+    return tpl.TemplateResponse(request, "quadro_atividades.html", {"itens": qd.itens(db), "v": qd.versao(db), "CORES": qd.CORES,
+                                                         "STATUS": qd.STATUS, "pode": request.state.nivel_pagina >= 2,
+                                                         "base": ultima_base(db)})
+
+
+@app.get("/quadro/itens")
+def quadro_itens(db: Session = Depends(get_db)):
+    from . import quadro as qd
+    return {"v": qd.versao(db), "itens": qd.itens(db)}
+
+
+@app.post("/quadro/salvar")
+def quadro_salvar(request: Request, dados: dict = Body(...), db: Session = Depends(get_db)):
+    from . import quadro as qd
+    u = request.state.usuario
+    item = qd.salvar(db, dados, (u.nome if u else "") or "")
+    return {"ok": True, "item": item, "v": qd.versao(db)}
+
+
+@app.post("/quadro/apagar")
+def quadro_apagar(dados: dict = Body(...), db: Session = Depends(get_db)):
+    from . import quadro as qd
+    return {"ok": True, "n": qd.apagar(db, dados.get("ids") or []), "v": qd.versao(db)}
+
+
 @app.get("/planejar/versao")
 def planejar_versao(rev: int, db: Session = Depends(get_db)):
     """Assinatura do que a tela do planejamento mostra: muda quando o Plannix traz dado novo ou a revisão é alterada

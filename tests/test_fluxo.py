@@ -1471,3 +1471,21 @@ def test_sabado_so_com_producao_quando_marcado(cliente):
     assert cliente.post("/planejar/sabado", json={"dia": sab.isoformat(), "trabalha": True}).json()["ok"]
     assert sab in pl.dias_uteis(SessionLocal(), [sab])
     assert not cliente.post("/planejar/sabado", json={"dia": "2026-12-07", "trabalha": True}).json()["ok"]
+
+
+def test_quadro_de_atividades(cliente):
+    """Notas, tarefas e traços de caneta: cria, edita, lista e apaga."""
+    h = cliente.get("/quadro")
+    assert h.status_code == 200 and "Quadro de atividades" in h.text
+    n = cliente.post("/quadro/salvar", json={"tipo": "nota", "x": 40, "y": 50, "texto": "Conferir fôrma F7"}).json()["item"]
+    t = cliente.post("/quadro/salvar", json={"tipo": "tarefa", "texto": "Liberar desenhos da Bay", "responsavel": "Gerente",
+                                             "prazo": "2026-12-02"}).json()["item"]
+    assert t["status"] == "a_fazer" and t["prazo"] == "2026-12-02"
+    t = cliente.post("/quadro/salvar", json={"id": t["id"], "status": "feito", "x": 300}).json()["item"]
+    assert t["status"] == "feito" and t["x"] == 300 and t["texto"] == "Liberar desenhos da Bay"
+    tr = cliente.post("/quadro/salvar", json={"tipo": "traco", "pontos": {"c": "#c62828", "l": 4, "p": [[1, 1], [10, 12], [20, 30]]}}).json()["item"]
+    assert tr["pontos"]["p"][1] == [10.0, 12.0]
+    j = cliente.get("/quadro/itens").json()
+    assert len(j["itens"]) == 3
+    assert cliente.post("/quadro/apagar", json={"ids": [n["id"], tr["id"]]}).json()["n"] == 2
+    assert [i["tipo"] for i in cliente.get("/quadro/itens").json()["itens"]] == ["tarefa"]

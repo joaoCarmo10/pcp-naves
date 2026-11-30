@@ -23,6 +23,7 @@ MODULOS = {
     "planejar": ("Planejar", ("/planejar",)),
     "armacao": ("Armação", ("/armacao",)),
     "formas": ("Fôrmas e naves", ("/formas",)),
+    "quadro": ("Quadro de atividades e notas", ("/quadro",)),
     "importar": ("Importar dados", ("/importar",)),
     "usuarios": ("Usuários e perfis", ("/usuarios", "/perfis")),
 }
@@ -30,7 +31,7 @@ MODULOS = {
 PERFIS_PADRAO = {
     "Administrador": {m: "editar" for m in MODULOS},
     "PCP": {**{m: "editar" for m in MODULOS}, "usuarios": "nenhum"},
-    "Gerência": {**{m: "ver" for m in MODULOS}, "importar": "nenhum", "usuarios": "nenhum"},
+    "Gerência": {**{m: "ver" for m in MODULOS}, "quadro": "editar", "importar": "nenhum", "usuarios": "nenhum"},
     "Produção": {**{m: "ver" for m in MODULOS}, "armacao": "editar", "importar": "nenhum", "usuarios": "nenhum"},
     "Logística": {**{m: "nenhum" for m in MODULOS}, "obras": "ver"},
 }
@@ -79,7 +80,8 @@ def carga_inicial(db: Session) -> None:
     db.commit()
     # perfis antigos ganham módulos novos como "nenhum" (admin sempre tudo)
     for p in db.scalars(select(Perfil)):
-        faltam = {m: ("editar" if p.sistema else "nenhum") for m in MODULOS if m not in (p.permissoes or {})}
+        faltam = {m: ("editar" if p.sistema else PERFIS_PADRAO.get(p.nome, {}).get(m, "nenhum"))
+                  for m in MODULOS if m not in (p.permissoes or {})}
         if faltam:
             p.permissoes = {**(p.permissoes or {}), **faltam}
     db.commit()
