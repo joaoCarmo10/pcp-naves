@@ -162,6 +162,9 @@ FAM_PLANNIX = {
 }
 
 
+AMPLOS = {"generico", "genérico", "inserto", "insert"}   # no Plannix juntam chumbador, chapa, cantoneira, rótula...
+
+
 def nome_item(nome: str) -> str:
     """Mesmo item vindo do relatório (cp1252) ou do banco: aspas curvas viram aspas retas, sem espaço sobrando."""
     for a in ("\x93", "\x94", "\u201c", "\u201d", "\u2033"):
@@ -172,9 +175,9 @@ def nome_item(nome: str) -> str:
 def familia_do_item(nome: str, det: dict | None) -> str:
     """Família pelo tipo oficial do Plannix (PJTIPOCOMPLEMENTO); sem ele, pelo começo do nome."""
     t = ((det or {}).get("tipo") or "").strip()
-    if t.lower() in FAM_PLANNIX and t.lower() not in ("generico", "genérico"):
+    if t.lower() in FAM_PLANNIX and t.lower() not in AMPLOS:
         return FAM_PLANNIX[t.lower()]
-    pelo_nome = familia(nome)          # genérico ou tipo sem nome conhecido: tenta pelo nome do item
+    pelo_nome = familia(nome)          # tipo amplo (inserto, genérico) ou sem nome conhecido: o nome separa chumbador, chapa...
     if pelo_nome != "Outros" or not t:
         return pelo_nome
     return FAM_PLANNIX.get(t.lower(), t if len(t) <= 3 else t[:1].upper() + t[1:].lower())
@@ -191,18 +194,20 @@ def resumo_tipos(db: Session) -> list[dict]:
     """Por tipo de complemento do Plannix: em quantas peças aparece, quais itens e em que produtos (pilar, viga, laje...)."""
     from collections import Counter, defaultdict
     prod = dict(db.execute(select(Peca.codigo, Peca.produto)).all())
-    pecas, itens, produtos = Counter(), defaultdict(Counter), defaultdict(Counter)
+    pecas, itens, produtos, ex = Counter(), defaultdict(Counter), defaultdict(Counter), {}
     for c in db.scalars(select(ComplementoPeca).where(ComplementoPeca.origem == "banco")):
         vistos = set()
         for nome, det in (c.detalhes or {}).items():
             t = ((det or {}).get("tipo") or "(sem tipo)").strip()
             itens[t][nome] += 1
+            ex.setdefault((t, nome), (c.codigo, f"{c.sigla} {c.peca}".strip(), (c.itens or {}).get(nome), (det or {}).get("un", ""), descricao_item(det)))
             if t not in vistos:
                 vistos.add(t)
                 pecas[t] += 1
                 produtos[t][(prod.get(c.codigo) or "?").strip().upper()] += 1
     return [{"tipo": t, "familia": familia_do_item("", {"tipo": t}) if t != "(sem tipo)" else "", "pecas": n,
-             "n_itens": len(itens[t]), "itens": itens[t].most_common(12), "produtos": produtos[t].most_common(5)}
+             "n_itens": len(itens[t]), "itens": itens[t].most_common(12), "produtos": produtos[t].most_common(5),
+             "ex": ex.get((t, itens[t].most_common(1)[0][0]))}
             for t, n in pecas.most_common()]
 
 
