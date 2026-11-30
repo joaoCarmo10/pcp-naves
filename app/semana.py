@@ -5,8 +5,9 @@ A semana atual é imutável. A próxima semana é recalculada a partir do plano 
    em que estava, a mais antiga primeiro;
 2. o planejado da semana seguinte vem depois, na ordem do plano; o que não cabe escorre para o dia seguinte e, no fim
    da semana, vai para "não coube";
-3. sobrando espaço em célula vazia, o autopreenchimento completa com as regras de sempre (encaixe, capacidade, uma
-   seção por fôrma por dia, sábado só se liberado, nada bloqueado ou sem desenho).
+3. cada fôrma segue o padrão do plano: só produz nos dias da semana em que o plano principal a usa (ex.: F3 seg/ter/qua),
+   uma seção por dia, capacidade, sábado só se liberado. O quadro não inventa peça nova: célula que o plano deixou vazia
+   continua vazia.
 O resultado fica numa revisão rascunho própria (não vale para PxR, status das plantas nem armação).
 O e-mail sai pelo Outlook do notebook da fábrica: o script pergunta ao app se há envio pendente e confirma o envio.
 """
@@ -101,6 +102,14 @@ def gerar(db: Session, hoje: date | None = None) -> RevisaoProg | None:
     from . import premissas as pm
     paradas = [pr for pr in pm.ativas(db) if pr.tipo == "parar_forma"]
     dias = pl.dias_uteis(db, [seg_p + timedelta(days=k) for k in range(6)])
+    # padrão de cada fôrma: dias da semana em que o plano principal a usa (inclusive peças já feitas), da semana
+    # passada até a seguinte à próxima
+    padrao: dict = defaultdict(set)
+    for i in db.scalars(select(ItemProg).where(ItemProg.revisao_id == base.id, ItemProg.data >= seg_a - timedelta(days=7),
+                                               ItemProg.data <= sab_p + timedelta(days=7))):
+        f0 = forma_de(i)
+        if f0:
+            padrao[f0.id].add(i.data.weekday())
     por_forma: dict = defaultdict(lambda: ([], []))
     for i in atrasadas:
         por_forma[forma_de(i)][0].append(i)
@@ -120,7 +129,8 @@ def gerar(db: Session, hoje: date | None = None) -> RevisaoProg | None:
             for i in plan:
                 copia(i, i.data)
             continue
-        dd = [d for d in dias if f.vigente(d) and not pl.parada(paradas, f, d) and pl.capacidade(f, d) > 0]
+        dd = [d for d in dias if f.vigente(d) and not pl.parada(paradas, f, d) and pl.capacidade(f, d) > 0
+              and (not padrao[f.id] or d.weekday() in padrao[f.id])]
         usado = defaultdict(float)
         secao: dict = {}
         k = 0
@@ -152,7 +162,7 @@ def gerar(db: Session, hoje: date | None = None) -> RevisaoProg | None:
             else:
                 copia(i, d)
     db.flush()
-    auto = pl.autopreencher(db, v, dias, lote="VIRTUAL", pular_manuais=True) if dias else {"n": 0}
+    auto = {"n": 0}
     db.execute(delete(ItemProg).where(ItemProg.revisao_id == v.id, (ItemProg.data > sab_p) | (ItemProg.data < seg_p)))
     v.inicio, v.fim = seg_p, sab_p
     v.relatorio = {"fim": sab_p.isoformat(), "base": base.nome, "base_id": base.id,

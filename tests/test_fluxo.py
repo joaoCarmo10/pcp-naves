@@ -1655,7 +1655,9 @@ def test_proxima_semana_virtual_e_email(cliente, monkeypatch):
     v = sm.gerar(db)
     its = {i.codigo: i for i in db.scalars(select(ItemProg).where(ItemProg.revisao_id == v.id))}
     assert its[cods[0]].data == seg_p and its[cods[0]].obs.startswith("Atrasada de")
-    assert sum(1 for c in cods[1:] if its[c].data > seg_p) == 1   # 8 + 12 cabem; o outro de 12 m vai para terça
+    emp = [its[c] for c in cods[1:] if its[c].data > seg_p]
+    assert len(emp) == 1 and emp[0].data.weekday() == 4   # 8 + 12 cabem; o outro vai para o próximo dia do padrão da fôrma (sex), não terça
+    assert v.relatorio["auto"] == 0 and len(its) == 3      # não inventa peça nova
     assert v.relatorio["atrasadas"] == 1 and v.relatorio["empurradas"] == 1
     assert db.scalar(select(ItemProg).where(ItemProg.revisao_id == base.id, ItemProg.codigo == cods[0])).data == seg_a - timedelta(days=3)
     h = cliente.get("/planejar/proxima").text

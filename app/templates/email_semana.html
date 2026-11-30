@@ -11,7 +11,6 @@
 <p style="margin:0 0 10px">
   {% if rel.atrasadas %}<span style="background:#fdecea;color:#8a1c0b;padding:1px 6px">{{ rel.atrasadas }} peça(s) atrasada(s) entraram na frente</span> &nbsp;{% endif %}
   {% if rel.empurradas %}<span style="background:#fff3cd;color:#7a5600;padding:1px 6px">{{ rel.empurradas }} empurrada(s) para dia seguinte</span> &nbsp;{% endif %}
-  {% if rel.auto %}<span style="background:#efe7fb;color:#5b2a9a;padding:1px 6px">{{ rel.auto }} completada(s) pelo app</span>{% endif %}
 </p>
 {% for nv in q.naves %}{% set linhas = nv.linhas|selectattr('f')|list %}{% set com = [] %}{% for l in nv.linhas %}{% for c in l.cels %}{% if c.g %}{% set _ = com.append(1) %}{% endif %}{% endfor %}{% endfor %}
 {% if com %}<h3 style="margin:14px 0 4px;font-size:14px;color:#1f4e8c">{{ nv.nome }}</h3>
@@ -24,5 +23,5 @@
 </table>{% endif %}{% endfor %}
 {% if rel.nao_coube %}<h3 style="margin:14px 0 4px;font-size:14px;color:#8a1c0b">Não couberam nesta semana ({{ rel.nao_coube|length }})</h3>
 <p style="margin:0">{% for x in rel.nao_coube %}{{ x.obra.split('|')[0].strip() }} {{ x.peca }} ({{ x.forma }}, era {{ x.de }}){{ '; ' if not loop.last else '.' }}{% endfor %}</p>{% endif %}
-<p style="margin:14px 0 0;color:#667;font-size:11px">Legenda: vermelho = atrasada (com o dia em que estava); amarelo = empurrada; roxo = completada pelo app. Gerado automaticamente pelo PCP Naves sobre o plano "{{ rel.base }}".</p>
+<p style="margin:14px 0 0;color:#667;font-size:11px">Legenda: vermelho = atrasada (com o dia em que estava); amarelo = empurrada; roxo = autopreenchida no plano. Gerado automaticamente pelo PCP Naves sobre o plano "{{ rel.base }}".</p>
 </div>
