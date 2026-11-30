@@ -200,7 +200,7 @@ def resumo_tipos(db: Session) -> list[dict]:
     prod = {c: pr for c, pr, _, _ in linhas_p}
     n_un = Counter((o, pc) for _, _, o, pc in linhas_p)
     un_de = {c: n_un[(o, pc)] for c, _, o, pc in linhas_p}
-    diag = defaultdict(lambda: [0, 0, Counter(), Counter()])   # tipo -> [qtd = nº de unidades, peças com mais de 1 unidade, qtds]
+    diag = defaultdict(lambda: [0, 0, Counter(), Counter(), Counter(), Counter()])   # tipo -> [qtd = nº de unidades, peças com mais de 1 unidade, qtds]
     pecas, itens, produtos, ex = Counter(), defaultdict(Counter), defaultdict(Counter), {}
     for c in db.scalars(select(ComplementoPeca).where(ComplementoPeca.origem == "banco")):
         vistos = set()
@@ -209,6 +209,9 @@ def resumo_tipos(db: Session) -> list[dict]:
             itens[t][nome] += 1
             q, nu = (c.itens or {}).get(nome), (det or {}).get("unid") or un_de.get(c.codigo, 0)
             diag[t][2][q] += 1
+            if nu > 1 and q:
+                diag[t][4][round(q / nu, 2)] += 1
+                diag[t][5][(prod.get(c.codigo) or "?").strip().upper()[:5] + (" =" if q == nu else " x")] += 1
             if (det or {}).get("listas"):
                 diag[t][3][(det["listas"] == nu, det.get("qmin") == det.get("qmax"), det["listas"] > 1)] += 1
             if nu > 1:
@@ -223,7 +226,7 @@ def resumo_tipos(db: Session) -> list[dict]:
              "n_itens": len(itens[t]), "itens": itens[t].most_common(12), "produtos": produtos[t].most_common(5),
              "ex": ex.get((t, itens[t].most_common(1)[0][0])),
              "diag": f"qtd=unidades {diag[t][0]}/{diag[t][1]}; qtds {dict(diag[t][2].most_common(6))}; "
-                     f"listas=unid,min=max,listas>1 {dict(diag[t][3])}"}
+                     f"listas=unid,min=max,listas>1 {dict(diag[t][3])}; razao {dict(diag[t][4].most_common(8))}; prod {dict(diag[t][5])}"}
             for t, n in pecas.most_common()]
 
 
