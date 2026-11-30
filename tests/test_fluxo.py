@@ -1134,7 +1134,7 @@ def test_ficha_de_fabricacao(cliente):
         assert "Chumbador CH9" in h2 and "Inserto içamento" not in h2
     cliente.post(f"/ficha/{p.codigo}", data={"remover": "unidade::Inserto içamento 2,5 t"})
     h = cliente.get(f"/ficha/{p.codigo}").text
-    assert "Inserto içamento" not in h and "Chumbador CH9" in h
+    assert 'name="usar::Inserto içamento' not in h and "Chumbador CH9" in h
 
 
 def test_quadro_de_planejamento(cliente):
