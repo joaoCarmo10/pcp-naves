@@ -40,7 +40,7 @@
 
 <div class="fi-sec fi-tri"><h2 class="fi-sec" style="margin:0">3. Triagem de materiais <span>só o que a peça leva · {% if comp %}{{ 'banco do Plannix' if comp.origem == 'banco' else 'relatório do Plannix' }}, {{ comp.atualizado_em.strftime('%d/%m %H:%M') }}{% else %}sem complementos do Plannix para esta unidade{% endif %}</span></h2>
   <span><b>{{ n_itens }} ite{{ 'ns' if n_itens != 1 else 'm' }}</b> em {{ grupos|length }} família{{ 's' if grupos|length != 1 }} · separados ___ de {{ n_itens }}</span></div>
-<div class="fi-lin fi-lcab"><span></span><span>Item</span><span class="n">Plannix</span><span class="n">Usar</span><span style="padding-left:6px">Local</span><span>Status</span></div>
+<div class="fi-lin fi-lcab"><span></span><span>Item</span><span class="n">Plannix</span><span class="n">Usar</span><span style="padding-left:6px">Local</span></div>
 {% for fam, its, un in grupos %}
 <section class="fi-fam">
   <div class="fi-fh"><b>{{ fam }}</b><span>{% if fam == 'Armação' %}aço frouxo{% else %}{{ its|length }} ite{{ 'ns' if its|length != 1 else 'm' }} · {{ un|qtd }} un{% endif %}</span></div>
@@ -53,20 +53,24 @@
     <span class="n meta">{{ (x.plannix|qtd ~ (' ' ~ x.un if x.un else '')) if x.plannix is not none else '-' }}</span>
     <span class="n"><input name="usar::{{ x.chave }}" value="{{ x.efetivo|qtd }}" class="fi-qtd{{ ' mudou' if x.usar is not none and x.plannix is not none and x.usar != x.plannix }}" {{ '' if pode_qtd else 'readonly' }} inputmode="decimal" aria-label="Quantidade a usar de {{ x.nome }}"></span>
     <span><input name="local::{{ x.chave }}" value="{{ x.local or '' }}" aria-label="Local de {{ x.nome }}" class="fi-local"></span>
-    <span class="fi-st" role="radiogroup" aria-label="Status de {{ x.nome }}">{% for st in STATUS_ITEM %}<label><input type="radio" name="status::{{ x.chave }}" value="{{ st }}" {{ 'checked' if x.status == st }}><span>{{ st }}</span></label>{% endfor %}</span>
   </div>{% endfor %}
 </section>
 {% endfor %}
 {% set mud = [] %}{% for fam, its, un in grupos %}{% for x in its %}{% if x.usar is not none and x.plannix is not none and x.usar != x.plannix %}{% set _ = mud.append(x) %}{% endif %}{% endfor %}{% endfor %}
 {% if mud and f and f.alteracoes %}<p class="fi-nota">Alterado pelo PCP: {% for a in f.alteracoes|reverse %}{% if a.campo in mud|map(attribute='chave')|list %}{{ a.campo }} {{ a.de|qtd or '-' }} → {{ a.para|qtd or '-' }} ({{ a.quem }}, {{ a.quando }}); {% endif %}{% endfor %}</p>{% endif %}
 {% if nao_leva %}<p class="meta" style="margin:2px 0 0">Não leva: {{ nao_leva|map('lower')|join(', ') }}.</p>{% endif %}
-<div class="so-imprime fi-branco"><div class="fi-lin"><span class="caixa"></span><span class="ln"></span><span></span><span class="ln"></span><span class="ln"></span><span></span></div><div class="fi-lin"><span class="caixa"></span><span class="ln"></span><span></span><span class="ln"></span><span class="ln"></span><span></span></div></div>
+<div class="so-imprime fi-extra">
+  <div class="fi-fh"><b>Itens a mais para produzir</b><span>o técnico preenche o que a peça precisa e não está no projeto (ex.: luva 16 mm no consolo C1)</span></div>
+  <table><thead><tr><th style="width:34%">Item</th><th style="width:30%">Onde vai</th><th style="width:10%">Qtd</th><th>Quem</th></tr></thead>
+  <tbody>{% for _ in range(4) %}<tr><td></td><td></td><td></td><td></td></tr>{% endfor %}</tbody></table>
+</div>
 {% if pode_qtd %}
 <div class="fi-novo nao-imprime">
-  <div class="fi-novo-t">+ Inserir item <span class="meta">só na tela, não sai na impressão</span></div>
+  <div class="fi-novo-t">+ Item a mais para produzir <span class="meta">o que a peça precisa e não está no projeto; entra na ficha, na família escolhida</span></div>
   <div class="fi-novo-g">
     <select name="novo_familia" aria-label="Família do item">{% for fm in FAMILIAS_TODAS %}<option>{{ fm }}</option>{% endfor %}</select>
-    <input name="novo_item" placeholder="Inserto de içamento 2,5 t" aria-label="Item">
+    <input name="novo_item" placeholder="Luva 16 mm" aria-label="Item">
+    <input name="novo_onde" placeholder="Onde vai (ex.: consolo C1)" aria-label="Onde vai o item">
     <input name="novo_qtd" class="fi-qtd" inputmode="decimal" placeholder="Qtd" aria-label="Quantidade do item">
   </div>
   <div class="fi-novo-p"><span class="meta">Vale para:</span>
@@ -127,7 +131,7 @@
 .fi-grade>div,.fi-grade>label{border:1px solid var(--linha);border-radius:6px;padding:5px 8px;display:flex;flex-direction:column;margin:0}
 .fi-grade span{font-size:11px;color:#778}.fi-grade b{font-size:14px}.fi-grade .largo{grid-column:1/-1}
 .fi-grade input{border:none;padding:2px 0;font-size:14px;font-weight:700;background:transparent}
-.fi-lin{display:grid;grid-template-columns:16px minmax(0,1fr) 70px 64px 150px 230px;gap:8px;align-items:center;padding:3px 10px;font-size:13px}
+.fi-lin{display:grid;grid-template-columns:16px minmax(0,1fr) 80px 70px 220px;gap:8px;align-items:center;padding:3px 10px;font-size:13px}
 .fi-lcab{font-size:11px;color:#778;padding-bottom:2px}.fi-lin .n{text-align:right}
 .fi-fam{border:1px solid var(--linha);border-radius:8px;margin-bottom:6px;overflow:hidden}
 .fi-fam .fi-lin{border-top:1px solid #edf0f4}
@@ -147,10 +151,12 @@
 .fi-nota{font-size:11px;color:#8a5a00;margin:2px 0 0}
 .fi-novo{border:1px dashed #9aa4b2;border-radius:8px;padding:8px 10px;margin-top:8px}
 .fi-novo-t{font-weight:700;font-size:13px;margin-bottom:6px}.fi-novo-t .meta{font-weight:400;font-size:11px}
-.fi-novo-g{display:grid;grid-template-columns:200px minmax(0,1fr) 80px;gap:6px}.fi-novo-g .fi-qtd{max-width:none}
+.fi-novo-g{display:grid;grid-template-columns:190px minmax(0,1fr) minmax(0,1fr) 80px;gap:6px}.fi-novo-g .fi-qtd{max-width:none}
 .fi-novo-p{display:flex;gap:14px;align-items:center;margin-top:6px;font-size:12px}
 .fi-novo-p label{display:inline-flex!important;flex-direction:row!important;gap:4px;align-items:center;margin:0;font-size:12px;color:inherit}.fi-novo-p input{width:auto}
 .so-imprime{display:none}
+.fi-extra{margin-top:8px;border:1px solid var(--linha);border-radius:6px;overflow:hidden}.fi-extra table{width:100%;border-collapse:collapse}
+.fi-extra th{text-align:left;font-size:11px;color:#556;padding:3px 8px;border-bottom:1px solid var(--linha)}.fi-extra td{height:26px;border-bottom:1px solid #99a;border-right:1px solid #dde}
 .fi-branco .fi-lin{border:1px solid var(--linha);border-radius:0;margin-top:4px}.ln{border-bottom:1px solid #889;height:14px}
 .fi-dois{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .fi-opcoes{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}.fi-opcoes label{display:inline-flex!important;flex-direction:row!important;gap:4px;align-items:center;margin:0;font-size:13px;color:inherit}
@@ -166,7 +172,7 @@
 .fi-obs{display:block;margin-top:10px}.fi-obs textarea{width:100%}
 .fi-ass{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:28px;font-size:11px;color:#556}
 .fi-ass div{border-top:1px solid #556;padding-top:3px}
-@media screen and (max-width:860px){.fi-grade,.fi-grade.quatro,.fi-dois{grid-template-columns:1fr 1fr}.fi-lin{grid-template-columns:16px minmax(0,1fr) 54px 56px;}.fi-lin>span:nth-child(5),.fi-lin>span:nth-child(6){grid-column:2/-1}}
+@media screen and (max-width:860px){.fi-grade,.fi-grade.quatro,.fi-dois{grid-template-columns:1fr 1fr}.fi-lin{grid-template-columns:16px minmax(0,1fr) 54px 56px;}.fi-lin>span:nth-child(5){grid-column:2/-1}}
 @media print{
   @page{size:A4 portrait;margin:8mm}
   .ficha{border:none;padding:0;max-width:none;font-size:11pt}
@@ -177,7 +183,7 @@
   .fi-tri>span{font-size:10pt}
   .fi-grade b,.fi-grade input{font-size:12pt}
   .fi-fh b{font-size:11.5pt}
-  .fi-lin{grid-template-columns:14px minmax(0,1fr) 62px 56px 120px 205px;gap:6px;font-size:11pt;padding:3px 6px}
+  .fi-lin{grid-template-columns:14px minmax(0,1fr) 70px 60px 200px;gap:6px;font-size:11pt;padding:3px 6px}
   .fi-qtd,.fi-fb td input{border:none;background:transparent;border-bottom:1px dotted #99a;border-radius:0;font-size:11pt}
   .fi-qtd.mudou{background:transparent!important;text-decoration:underline}
   .fi-qtd{font-weight:700}.fi-lin>.n.meta{font-size:10pt;color:#333}
@@ -185,6 +191,7 @@
   .fi-opcoes,.fi-opcoes label{font-size:11pt}
   .fi-fb{font-size:11pt}.fi-fb td{padding:4px 6px}
   .fi-dif span{width:22px;height:22px;line-height:20px;font-size:10pt}.fi-dif input:checked+span{background:none;color:#000;border:2px solid #000}
+  .fi-extra{break-inside:avoid}.fi-extra th{font-size:9pt}.fi-extra td{height:9mm}
   .fi-fam,.fi-lin,.fi-fb tr{break-inside:avoid}.fi-ass{margin-top:22px}
   textarea{border:1px solid #bbb;font-size:11pt}
 }

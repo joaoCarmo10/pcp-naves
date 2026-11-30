@@ -327,6 +327,8 @@ def montar(db: Session, codigo: str) -> dict | None:
              "desc": descricao_item(dets.get(nome)), **vazio, **salvo.get(nome, {})}
         if ex:
             x["incluido"] = ex
+            if ex.get("onde"):
+                x["desc"] = " · ".join(v for v in (f"Onde: {ex['onde']}", x["desc"]) if v)
             if x["usar"] is None:
                 x["usar"] = ex.get("qtd")
         elif nome in antigos:
@@ -409,7 +411,7 @@ def salvar(db: Session, codigo: str, form, quem: str, pode_qtd: bool) -> FichaFa
     if nova and pode_qtd and p:
         fam = form.get("novo_familia") or "Outros"
         ex = {"familia": fam if fam in [f for f, _ in FAMILIAS] + ["Outros"] else "Outros", "qtd": _num(form.get("novo_qtd")),
-              "quem": quem, "quando": agora}
+              "onde": (form.get("novo_onde") or "").strip()[:80], "quem": quem, "quando": agora}
         if form.get("novo_escopo") == "todas":
             t = db.get(FichaFab, chave_tipo(p)) or FichaFab(codigo=chave_tipo(p), dados={}, alteracoes=[])
             if t not in db:

@@ -1122,7 +1122,9 @@ def test_ficha_de_fabricacao(cliente):
     outra = SessionLocal().scalar(select(Peca).where(Peca.peca == p.peca, Peca.codigo != p.codigo, Peca.obra_id == p.obra_id))
     cliente.post(f"/ficha/{p.codigo}", data={"novo_familia": "Inserto", "novo_item": "Inserto içamento 2,5 t", "novo_qtd": "4", "novo_escopo": "unidade"})
     cliente.post(f"/ficha/{p.codigo}", data={"novo_familia": "Chumbador", "novo_item": "Chumbador CH9", "novo_qtd": "2", "novo_escopo": "todas"})
+    cliente.post(f"/ficha/{p.codigo}", data={"novo_familia": "Luva", "novo_item": "Luva 16 mm", "novo_onde": "consolo C1", "novo_qtd": "2", "novo_escopo": "unidade"})
     h = cliente.get(f"/ficha/{p.codigo}").text
+    assert "Onde: consolo C1" in h and "Itens a mais para produzir" in h and 'name="status::' not in h
     assert "Inserto içamento 2,5 t" in h and 'name="usar::Inserto içamento 2,5 t" value="4"' in h and "incluído · todas" in h
     if outra:
         h2 = cliente.get(f"/ficha/{outra.codigo}").text
