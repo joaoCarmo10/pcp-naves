@@ -53,6 +53,13 @@ def migrar():
     if "pecas" in insp.get_table_names() and "etapa" not in {c["name"] for c in insp.get_columns("pecas")}:
         with engine.begin() as cx:
             cx.execute(text("ALTER TABLE pecas ADD COLUMN etapa VARCHAR(80) DEFAULT ''"))
+    if "quadro_itens" in insp.get_table_names():
+        cols = {c["name"] for c in insp.get_columns("quadro_itens")}
+        with engine.begin() as cx:
+            if "andamento" not in cols:
+                cx.execute(text("ALTER TABLE quadro_itens ADD COLUMN andamento INTEGER DEFAULT 0"))
+            if "historico" not in cols:
+                cx.execute(text("ALTER TABLE quadro_itens ADD COLUMN historico JSON"))
     if "desenhos_autodoc" in insp.get_table_names() and "arquivo" not in {c["name"] for c in insp.get_columns("desenhos_autodoc")}:
         with engine.begin() as cx:
             cx.execute(text("ALTER TABLE desenhos_autodoc ADD COLUMN arquivo VARCHAR(300) DEFAULT ''"))

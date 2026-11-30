@@ -4,8 +4,12 @@
 <div class="qd-topo nao-imprime">
   <div><h1 style="margin:0">Quadro de atividades</h1>
     <p class="sub" style="margin:2px 0 0">Notas e tarefas do PCP com a gerência. No iPad, a Apple Pencil escreve no modo caneta. <span id="qd-viva" class="meta" aria-live="polite"></span></p></div>
+  <div class="qd-vis" role="tablist" aria-label="Visão">
+    <button type="button" role="tab" class="qd-aba ativo" data-v="quadro" aria-selected="true">Quadro</button>
+    <button type="button" role="tab" class="qd-aba" data-v="andamento" aria-selected="false">Andamento</button>
+  </div>
   {% if pode %}
-  <div class="qd-barra" role="toolbar" aria-label="Ferramentas do quadro">
+  <div class="qd-barra" id="qd-barra" role="toolbar" aria-label="Ferramentas do quadro">
     <div class="qd-grupo" role="radiogroup" aria-label="Modo">
       <button type="button" class="qd-modo ativo" data-modo="mover" aria-pressed="true" title="Mover e editar notas; arrastar o fundo rola o quadro">Mover</button>
       <button type="button" class="qd-modo" data-modo="caneta" aria-pressed="false" title="Escrever e desenhar (caneta, dedo ou mouse)">Caneta</button>
@@ -30,7 +34,21 @@
   {% else %}<p class="aviso">Seu perfil só pode ver o quadro.</p>{% endif %}
 </div>
 
-<div class="qd-area">
+<section id="v-andamento" class="qd-and" hidden aria-label="Andamento das tarefas">
+  <div class="qd-and-topo">
+    <div class="qd-kpis" id="qd-kpis"></div>
+    <div class="qd-and-acoes nao-imprime">
+      <label>Responsável<select id="qd-fresp"><option value="">Todos</option></select></label>
+      <label class="qd-so"><input type="checkbox" id="qd-ffeito" checked> mostrar feitas</label>
+      {% if pode %}<button type="button" id="qd-tarefa2">+ Tarefa</button>{% endif %}
+      <button type="button" class="sec" id="qd-apres" aria-pressed="false">Modo apresentação</button>
+      <button type="button" class="sec" onclick="window.print()">Imprimir</button>
+    </div>
+  </div>
+  <div class="qd-kan" id="qd-kan"></div>
+</section>
+
+<div class="qd-area" id="v-quadro">
   <div class="qd-rolo" id="qd-rolo">
     <div class="qd-tam" id="qd-tam"><div class="qd-board" id="qd-board">
       <svg id="qd-svg" class="qd-svg" xmlns="http://www.w3.org/2000/svg"></svg>
@@ -79,9 +97,40 @@
 .qd-ti{display:block;width:100%;text-align:left;border:1px solid var(--linha);background:#fff;border-radius:6px;padding:6px 8px;margin-bottom:4px;cursor:pointer;color:inherit;font:inherit;font-size:13px}
 .qd-ti small{display:block;color:#778}.qd-ti.atr small{color:#c62828;font-weight:700}
 .so-imprime{display:none}
+.qd-vis{display:flex;gap:2px;background:#e7ebf0;border-radius:8px;padding:3px}
+.qd-aba{background:transparent;color:#334;border:none;min-height:32px;padding:4px 14px;border-radius:6px}
+.qd-aba.ativo{background:#fff;color:var(--azul);font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.qd-and-topo{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px}
+.qd-kpis{display:flex;gap:8px;flex-wrap:wrap}
+.qd-k{background:#fff;border:1px solid var(--linha);border-radius:8px;padding:6px 12px;min-width:92px}
+.qd-k b{display:block;font-size:22px;color:#1b2a41}.qd-k span{font-size:11px;color:#667}
+.qd-k.ruim b{color:#c62828}.qd-k.aviso b{color:#b26a00}
+.qd-k.grande{min-width:220px}.qd-k .qd-bar{height:10px;margin-top:6px}
+.qd-and-acoes{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
+.qd-and-acoes label{font-size:12px;color:#556}
+.qd-kan{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:start}
+.qd-col{background:#f1f4f8;border-radius:10px;padding:8px;min-height:240px}
+.qd-col.alvo{outline:2px dashed var(--azul2)}
+.qd-col h2{font-size:14px;margin:2px 4px 8px;display:flex;justify-content:space-between;color:#1b2a41}
+.qd-card{background:#fff;border:1px solid var(--linha);border-left:4px solid #8fa3bf;border-radius:8px;padding:8px 10px;margin-bottom:8px;cursor:grab}
+.qd-card.atr{border-left-color:#c62828}.qd-card.feito{border-left-color:#2e7d32;opacity:.85}
+.qd-card .t{font-size:14px;font-weight:600;color:#1b2a41;white-space:pre-wrap;word-break:break-word}
+.qd-card .m{font-size:12px;color:#667;margin-top:3px;display:flex;gap:8px;flex-wrap:wrap}
+.qd-card .m .r{color:#c62828;font-weight:700}
+.qd-bar{height:8px;background:#e3e7ee;border-radius:5px;overflow:hidden;margin-top:6px}.qd-bar i{display:block;height:100%;background:var(--azul)}
+.qd-card.feito .qd-bar i{background:#2e7d32}
+.qd-pcts{display:flex;gap:3px;margin-top:6px;flex-wrap:wrap}
+.qd-pcts button{min-height:0;padding:2px 7px;font-size:11px;background:#fff;color:#334;border:1px solid #c9d1dc;border-radius:4px}
+.qd-pcts button.ativo{background:var(--azul);color:#fff;border-color:var(--azul)}
+.qd-mv{display:flex;gap:4px;margin-top:6px}.qd-mv button{min-height:0;padding:2px 8px;font-size:12px}
+.qd-card details{margin-top:6px;font-size:11px;color:#556}.qd-card details li{margin:1px 0}
+body.qd-apresenta{padding-left:0}body.qd-apresenta .qd-topo,body.qd-apresenta .lateral,body.qd-apresenta .qd-and-acoes>*:not(#qd-apres),body.qd-apresenta .qd-pcts,body.qd-apresenta .qd-mv{display:none!important}
+body.qd-apresenta .qd-card .t{font-size:18px}body.qd-apresenta .qd-k b{font-size:30px}body.qd-apresenta .qd-card .m{font-size:14px}
+@media (max-width:900px){.qd-kan{grid-template-columns:1fr}}
 @media (max-width:900px){.qd-painel{position:fixed;right:8px;top:70px;z-index:50;box-shadow:0 6px 24px rgba(0,0,0,.2)}}
 @media print{
   .qd-rolo{height:auto;overflow:visible;border:none}.qd-area{display:block}.so-imprime{display:block}
+  .qd-card{break-inside:avoid}.qd-pcts,.qd-mv{display:none!important}.qd-card details{display:none}
   .qd-cab button,.qd-rz,.qd-cores{display:none!important}
   .qd-n,.qd-svg path{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   @page{size:A3 landscape;margin:8mm}
@@ -232,7 +281,7 @@
     let tm;
     txt.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => salvar({id: +n.dataset.id, texto: txt.value}), 700); });
     txt.addEventListener("blur", () => { clearTimeout(tm); const i = item(n); if (i && i.texto !== txt.value) salvar({id: i.id, texto: txt.value}); });
-    n.querySelector(".qd-st")?.addEventListener("change", async e => { const it = await salvar({id: +n.dataset.id, status: e.target.value}); it && desenhaNota(it); listaTarefas(); });
+    n.querySelector(".qd-st")?.addEventListener("change", async e => { const it = await salvar({id: +n.dataset.id, status: e.target.value}); it && desenhaNota(it); listaTarefas(); andamento(); });
     n.querySelector(".qd-resp")?.addEventListener("change", e => salvar({id: +n.dataset.id, responsavel: e.target.value}).then(listaTarefas));
     n.querySelector(".qd-prazo")?.addEventListener("change", async e => { const it = await salvar({id: +n.dataset.id, prazo: e.target.value}); it && desenhaNota(it); listaTarefas(); });
     n.querySelectorAll(".qd-cores i").forEach(c => c.addEventListener("click", async () => { const it = await salvar({id: +n.dataset.id, cor: c.dataset.c}); it && desenhaNota(it); }));
@@ -311,15 +360,78 @@
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
   });
 
+  // ---------- andamento (kanban)
+  const kan = document.getElementById("qd-kan"), fresp = document.getElementById("qd-fresp"), fffeito = document.getElementById("qd-ffeito");
+  const fmt = d => d ? d.split("-").reverse().slice(0, 2).join("/") : "";
+  const andamento = () => {
+    const ts = itens.filter(i => i.tipo === "tarefa");
+    const resp = [...new Set(ts.map(t => t.responsavel).filter(Boolean))].sort();
+    const atual = fresp.value;
+    fresp.innerHTML = '<option value="">Todos</option>' + resp.map(r => `<option ${r === atual ? "selected" : ""}>${esc(r)}</option>`).join("");
+    const vis = ts.filter(t => (!fresp.value || t.responsavel === fresp.value) && (fffeito.checked || t.status !== "feito"));
+    const n = k => vis.filter(t => (t.status || "a_fazer") === k).length;
+    const pct = vis.length ? Math.round(vis.reduce((a, t) => a + (t.andamento || 0), 0) / vis.length) : 0;
+    const atr = vis.filter(vencida).length;
+    const em7 = vis.filter(t => t.status !== "feito" && t.prazo && t.prazo >= hoje && t.prazo <= new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10)).length;
+    document.getElementById("qd-kpis").innerHTML = `<div class="qd-k grande"><span>Andamento geral${fresp.value ? " · " + esc(fresp.value) : ""}</span><b>${pct}%</b><div class="qd-bar"><i style="width:${pct}%"></i></div></div>
+      <div class="qd-k"><b>${vis.length}</b><span>tarefas</span></div><div class="qd-k"><b>${n("a_fazer")}</b><span>a fazer</span></div>
+      <div class="qd-k"><b>${n("fazendo")}</b><span>fazendo</span></div><div class="qd-k"><b>${n("feito")}</b><span>feitas</span></div>
+      <div class="qd-k ${atr ? "ruim" : ""}"><b>${atr}</b><span>atrasadas</span></div><div class="qd-k ${em7 ? "aviso" : ""}"><b>${em7}</b><span>vencem em 7 dias</span></div>`;
+    const ord = (a, b) => (vencida(b) - vencida(a)) || (a.prazo || "9999").localeCompare(b.prazo || "9999");
+    kan.innerHTML = Object.entries(STATUS).map(([k, v], ix) => `<div class="qd-col" data-st="${k}"><h2>${v}<span>${n(k)}</span></h2>${
+      vis.filter(t => (t.status || "a_fazer") === k).sort(ord).map(t => `<article class="qd-card${vencida(t) ? " atr" : ""}${t.status === "feito" ? " feito" : ""}" draggable="${PODE}" data-id="${t.id}">
+        <div class="t">${esc((t.texto || "(sem texto)").slice(0, 240))}</div>
+        <div class="m"><span>${esc(t.responsavel || "sem responsável")}</span>${t.prazo ? `<span class="${vencida(t) ? "r" : ""}">prazo ${fmt(t.prazo)}${vencida(t) ? " · atrasada" : ""}</span>` : ""}<span>${t.andamento || 0}%</span></div>
+        <div class="qd-bar" aria-label="Andamento ${t.andamento || 0}%"><i style="width:${t.andamento || 0}%"></i></div>
+        ${PODE ? `<div class="qd-pcts" role="group" aria-label="Andamento">${[0, 25, 50, 75, 100].map(p => `<button type="button" data-pct="${p}" class="${(t.andamento || 0) === p ? "ativo" : ""}">${p}%</button>`).join("")}</div>
+        <div class="qd-mv">${ix > 0 ? `<button type="button" class="sec" data-ir="${Object.keys(STATUS)[ix - 1]}">◀ ${Object.values(STATUS)[ix - 1]}</button>` : ""}${ix < 2 ? `<button type="button" class="sec" data-ir="${Object.keys(STATUS)[ix + 1]}">${Object.values(STATUS)[ix + 1]} ▶</button>` : ""}<button type="button" class="sec" data-ver="1">ver no quadro</button></div>` : ""}
+        ${(t.historico || []).length ? `<details><summary>Histórico (${t.historico.length})</summary><ul>${t.historico.slice().reverse().slice(0, 8).map(h => `<li>${esc(h.q)} · ${esc(h.u)}: ${esc(h.o)}</li>`).join("")}</ul></details>` : ""}
+      </article>`).join("")}</div>`).join("");
+  };
+  const atualizaTarefa = async (id, dados) => { const it = await salvar({id, ...dados}); if (it) { desenhaNota(it); listaTarefas(); andamento(); } };
+  kan.addEventListener("click", e => {
+    const c = e.target.closest(".qd-card"); if (!c) return;
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.pct) atualizaTarefa(+c.dataset.id, {andamento: +b.dataset.pct});
+    else if (b.dataset.ir) atualizaTarefa(+c.dataset.id, {status: b.dataset.ir});
+    else if (b.dataset.ver) { mostra("quadro"); const n = board.querySelector(`.qd-n[data-id="${c.dataset.id}"]`), i = item(n); rolo.scrollTo({left: i.x * zoom - 60, top: i.y * zoom - 60}); selecionar(n); }
+  });
+  let arr = null;
+  kan.addEventListener("dragstart", e => { const c = e.target.closest(".qd-card"); if (!c) return; arr = +c.dataset.id; e.dataTransfer.setData("text/plain", c.dataset.id); });
+  kan.addEventListener("dragover", e => { const col = e.target.closest(".qd-col"); if (col && arr) { e.preventDefault(); kan.querySelectorAll(".qd-col").forEach(x => x.classList.toggle("alvo", x === col)); } });
+  kan.addEventListener("drop", e => { const col = e.target.closest(".qd-col"); kan.querySelectorAll(".qd-col").forEach(x => x.classList.remove("alvo")); if (col && arr) { e.preventDefault(); const t = itens.find(i => i.id === arr); if (t && t.status !== col.dataset.st) atualizaTarefa(arr, {status: col.dataset.st}); } arr = null; });
+  kan.addEventListener("dragend", () => { arr = null; kan.querySelectorAll(".qd-col").forEach(x => x.classList.remove("alvo")); });
+  fresp.addEventListener("change", andamento); fffeito.addEventListener("change", andamento);
+  document.getElementById("qd-tarefa2")?.addEventListener("click", async () => {
+    const txt = prompt("Nova tarefa:"); if (!txt) return;
+    const resp = prompt("Responsável (opcional):") || "";
+    const vazias = itens.filter(i => i.tipo !== "traco");
+    const it = await salvar({tipo: "tarefa", texto: txt, responsavel: resp, x: 40 + (vazias.length % 6) * 280, y: 40 + Math.floor(vazias.length / 6) * 200, w: 260, h: 170, cor: "azul"});
+    if (it) { desenhaNota(it); ajusta(); listaTarefas(); andamento(); }
+  });
+  const btnAp = document.getElementById("qd-apres");
+  btnAp.addEventListener("click", () => { const on = !document.body.classList.contains("qd-apresenta"); document.body.classList.toggle("qd-apresenta", on); btnAp.setAttribute("aria-pressed", String(on)); btnAp.textContent = on ? "Sair da apresentação" : "Modo apresentação"; });
+
+  const mostra = v => {
+    document.getElementById("v-andamento").hidden = v !== "andamento";
+    document.getElementById("v-quadro").hidden = v !== "quadro";
+    const barra = document.getElementById("qd-barra"); if (barra) barra.hidden = v !== "quadro";
+    document.querySelectorAll(".qd-aba").forEach(b => { b.classList.toggle("ativo", b.dataset.v === v); b.setAttribute("aria-selected", String(b.dataset.v === v)); });
+    try { localStorage.setItem("qd-visao", v); } catch (e) {}
+    if (v === "andamento") andamento(); else ajusta();
+  };
+  document.querySelectorAll(".qd-aba").forEach(b => b.addEventListener("click", () => mostra(b.dataset.v)));
+
   // ---------- desenho inicial e atualização ao vivo (a cada 10 s)
   const tudo = () => {
     const ids = new Set(itens.map(i => i.id));
     board.querySelectorAll(".qd-n").forEach(n => { if (!ids.has(+n.dataset.id) && !n.contains(document.activeElement)) n.remove(); });
     svg.querySelectorAll("path[data-id]").forEach(p => { if (!ids.has(+p.dataset.id)) p.remove(); });
     for (const i of itens) i.tipo === "traco" ? desenhaTraco(i) : desenhaNota(i);
-    ajusta(); listaTarefas();
+    ajusta(); listaTarefas(); andamento();
   };
   tudo();
+  try { if (localStorage.getItem("qd-visao") === "andamento") mostra("andamento"); } catch (e) {}
   const confere = async () => {
     if (ocupado || traco) return;
     try {

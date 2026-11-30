@@ -364,6 +364,8 @@ class QuadroItem(Base):
     responsavel: Mapped[str] = mapped_column(String(60), default="")
     prazo: Mapped[date | None] = mapped_column(Date, nullable=True)
     pontos: Mapped[dict | None] = mapped_column(JSON, nullable=True)       # traço: {"c": cor, "l": largura, "p": [[x, y], ...]}
+    andamento: Mapped[int] = mapped_column(Integer, default=0)            # tarefa: 0 a 100 %
+    historico: Mapped[list | None] = mapped_column(JSON, nullable=True)    # tarefa: [{"q": quando, "u": quem, "o": o que mudou}]
     criado_por: Mapped[str] = mapped_column(String(60), default="")
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     atualizado_por: Mapped[str] = mapped_column(String(60), default="")

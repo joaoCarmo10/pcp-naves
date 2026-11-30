@@ -1489,3 +1489,15 @@ def test_quadro_de_atividades(cliente):
     assert len(j["itens"]) == 3
     assert cliente.post("/quadro/apagar", json={"ids": [n["id"], tr["id"]]}).json()["n"] == 2
     assert [i["tipo"] for i in cliente.get("/quadro/itens").json()["itens"]] == ["tarefa"]
+
+
+def test_andamento_das_tarefas(cliente):
+    from app import quadro as qd
+    t = cliente.post("/quadro/salvar", json={"tipo": "tarefa", "texto": "Revisar fôrmas N1", "responsavel": "Gerente"}).json()["item"]
+    t = cliente.post("/quadro/salvar", json={"id": t["id"], "andamento": 50}).json()["item"]
+    assert t["status"] == "fazendo" and t["andamento"] == 50
+    t = cliente.post("/quadro/salvar", json={"id": t["id"], "status": "feito"}).json()["item"]
+    assert t["andamento"] == 100 and [h["o"] for h in t["historico"]] == ["criada", "andamento 0% → 50%; A fazer → Fazendo", "Fazendo → Feito"]
+    r = qd.resumo(cliente.get("/quadro/itens").json()["itens"])
+    assert r["total"] == 1 and r["feito"] == 1 and r["pct"] == 100
+    assert "Andamento" in cliente.get("/quadro").text
