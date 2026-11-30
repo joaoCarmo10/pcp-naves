@@ -172,9 +172,12 @@ def nome_item(nome: str) -> str:
 def familia_do_item(nome: str, det: dict | None) -> str:
     """Família pelo tipo oficial do Plannix (PJTIPOCOMPLEMENTO); sem ele, pelo começo do nome."""
     t = ((det or {}).get("tipo") or "").strip()
-    if t:
-        return FAM_PLANNIX.get(t.lower(), t if len(t) <= 3 else t[:1].upper() + t[1:].lower())
-    return familia(nome)
+    if t.lower() in FAM_PLANNIX and t.lower() not in ("generico", "genérico"):
+        return FAM_PLANNIX[t.lower()]
+    pelo_nome = familia(nome)          # genérico ou tipo sem nome conhecido: tenta pelo nome do item
+    if pelo_nome != "Outros" or not t:
+        return pelo_nome
+    return FAM_PLANNIX.get(t.lower(), t if len(t) <= 3 else t[:1].upper() + t[1:].lower())
 
 
 def descricao_item(det: dict | None) -> str:
@@ -198,6 +201,9 @@ def montar(db: Session, codigo: str) -> dict | None:
     dets = dict(comp.detalhes or {}) if comp else {}
     dados_px = dict(comp.dados or {}) if comp else {}
     salvo = d.get("itens", {})
+    if plannix:   # o que foi salvo com o nome do relatório continua valendo quando o item passa a vir do banco
+        por_norma = {nome_item(k).upper(): k for k in plannix}
+        salvo = {por_norma.get(nome_item(k).upper(), k) if k != ARMACAO else k: v for k, v in salvo.items()}
     tipo_f = db.get(FichaFab, chave_tipo(p))
     extras = {**{k: {**v, "escopo": "todas"} for k, v in ((tipo_f.dados or {}).get("extras", {}) if tipo_f else {}).items()},
               **{k: {**v, "escopo": "unidade"} for k, v in d.get("extras", {}).items()}}

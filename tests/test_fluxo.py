@@ -1552,3 +1552,21 @@ def test_complementos_do_banco_na_ficha(cliente):
     assert 'value="Desempenado" checked' in h and "Armar D-1" in h and "Neoprene / elastômero" in h
     assert "Complementos das peças" in cliente.get("/importar").text
     assert cliente.post("/api/complementos", content=corpo, headers={"Authorization": "Bearer errado"}).status_code == 401
+
+
+def test_ficha_mantem_salvo_quando_item_passa_do_relatorio_para_o_banco(cliente):
+    """Item salvo com o nome do relatório (aspas curvas, minúsculas) continua valendo com o nome do banco, sem duplicar."""
+    from app.db import SessionLocal
+    from app.models import ComplementoPeca, FichaFab
+    from app import ficha as fch
+    cliente.post("/importar", files={"arquivo": ("obra.xls", COMPLETA)})
+    db = SessionLocal()
+    db.add(ComplementoPeca(codigo="1003", sigla="9999", peca="P1", itens={'CANTONEIRA 3X5/ 16"': 1},
+                           detalhes={'CANTONEIRA 3X5/ 16"': {"tipo": "generico", "un": "un"}}, dados={}, origem="banco"))
+    db.add(FichaFab(codigo="1003", dados={"itens": {"Cantoneira 3x5/ 16\x94": {"usar": 2, "status": "Separado"}}}, alteracoes=[]))
+    db.commit()
+    m = fch.montar(db, "1003")
+    its = [x for fm, xs, _ in m["grupos"] for x in xs if "CANTONEIRA" in x["nome"].upper()]
+    assert len(its) == 1 and its[0]["usar"] == 2 and its[0]["status"] == "Separado" and not its[0]["incluido"]
+    assert any(fm == "Chapa / cantoneira" for fm, _, _ in m["grupos"])
+    db.close()
