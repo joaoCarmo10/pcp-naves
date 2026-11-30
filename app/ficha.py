@@ -187,6 +187,25 @@ def descricao_item(det: dict | None) -> str:
     return " · ".join(x for x in partes if x)
 
 
+def resumo_tipos(db: Session) -> list[dict]:
+    """Por tipo de complemento do Plannix: em quantas peças aparece, quais itens e em que produtos (pilar, viga, laje...)."""
+    from collections import Counter, defaultdict
+    prod = dict(db.execute(select(Peca.codigo, Peca.produto)).all())
+    pecas, itens, produtos = Counter(), defaultdict(Counter), defaultdict(Counter)
+    for c in db.scalars(select(ComplementoPeca).where(ComplementoPeca.origem == "banco")):
+        vistos = set()
+        for nome, det in (c.detalhes or {}).items():
+            t = ((det or {}).get("tipo") or "(sem tipo)").strip()
+            itens[t][nome] += 1
+            if t not in vistos:
+                vistos.add(t)
+                pecas[t] += 1
+                produtos[t][(prod.get(c.codigo) or "?").strip().upper()] += 1
+    return [{"tipo": t, "familia": familia_do_item("", {"tipo": t}) if t != "(sem tipo)" else "", "pecas": n,
+             "n_itens": len(itens[t]), "itens": itens[t].most_common(12), "produtos": produtos[t].most_common(5)}
+            for t, n in pecas.most_common()]
+
+
 def montar(db: Session, codigo: str) -> dict | None:
     p = db.scalar(select(Peca).where(Peca.codigo == codigo))
     if not p:

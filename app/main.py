@@ -298,11 +298,12 @@ def _sync_status(db: Session) -> dict:
 
 @app.get("/importar", response_class=HTMLResponse)
 def importar_form(request: Request, db: Session = Depends(get_db)):
+    from . import ficha as fch
     imps = db.scalars(select(Importacao).order_by(Importacao.criada_em.desc()).limit(15)).all()
     u = request.state.usuario
     return tpl.TemplateResponse(request, "importar.html", {"imps": imps, "msg": request.query_params.get("msg"), "erro": request.query_params.get("erro"),
                                                            "sync": _sync_status(db), "admin": (u is None) or u.admin, "ad": _autodoc_status(db), "conf": _conf_auto(db),
-        "compl": json.loads(_cfg(db, "complementos_banco") or "null"),
+        "compl": json.loads(_cfg(db, "complementos_banco") or "null"), "compl_tipos": fch.resumo_tipos(db),
                                                            "base": ultima_base(db)})
 
 
