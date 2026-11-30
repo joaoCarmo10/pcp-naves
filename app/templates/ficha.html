@@ -25,8 +25,9 @@
 <div class="fi-grade quatro">
   <div><span>Revisão</span><b>{% if ad %}R{{ ad.revisao }} · {{ (ad.status or '')|lower }}{% else %}sem desenho{% endif %}</b></div>
   <div><span>Comprimento</span><b>{{ p.comprimento|num(2) ~ ' m' if p.comprimento else '-' }}</b></div>
-  <div><span>Volume · fck</span><b>{{ (p.volume or p.vol_projeto)|num(2) ~ ' m³' if (p.volume or p.vol_projeto) else '-' }} · {{ (c.fck|num(0) ~ ' MPa') if c and c.fck else (p.traco or '-') }}</b></div>
+  <div><span>Volume · fck</span><b>{{ (p.volume or p.vol_projeto)|num(2) ~ ' m³' if (p.volume or p.vol_projeto) else '-' }} · {{ (c.fck|num(0) ~ ' MPa') if c and c.fck else (p.traco or px.concreto or '-') }}</b></div>
   <div><span>Protensão</span><b>{{ prot }}</b></div>
+  {% if px.concreto or px.fck_saque %}<div class="largo"><span>Concreto (Plannix)</span><b>{{ px.concreto or '' }}{% if px.fck_saque %} · fck de saque {{ px.fck_saque|num(0) }} MPa{% endif %}</b></div>{% endif %}
   {% if info %}<div class="largo"><span>Inf. adicional</span><b>{{ info }}</b></div>{% endif %}
 </div>
 
@@ -37,7 +38,7 @@
   <label><span>Data programada</span><input name="data" value="{{ data }}" placeholder="dd/mm/aaaa"></label>
 </div>
 
-<div class="fi-sec fi-tri"><h2 class="fi-sec" style="margin:0">3. Triagem de materiais <span>só o que a peça leva{% if not tem_complemento %} · sem complementos do Plannix importados para esta unidade{% endif %}</span></h2>
+<div class="fi-sec fi-tri"><h2 class="fi-sec" style="margin:0">3. Triagem de materiais <span>só o que a peça leva · {% if comp %}{{ 'banco do Plannix' if comp.origem == 'banco' else 'relatório do Plannix' }}, {{ comp.atualizado_em.strftime('%d/%m %H:%M') }}{% else %}sem complementos do Plannix para esta unidade{% endif %}</span></h2>
   <span><b>{{ n_itens }} ite{{ 'ns' if n_itens != 1 else 'm' }}</b> em {{ grupos|length }} família{{ 's' if grupos|length != 1 }} · separados ___ de {{ n_itens }}</span></div>
 <div class="fi-lin fi-lcab"><span></span><span>Item</span><span class="n">Plannix</span><span class="n">Usar</span><span style="padding-left:6px">Local</span><span>Status</span></div>
 {% for fam, its, un in grupos %}
@@ -48,7 +49,7 @@
     <span class="caixa" aria-hidden="true"></span>
     <span>{{ x.nome }}{% if x.incluido %} <em class="fi-tag" title="{{ 'Vale para todas as unidades' if x.incluido.escopo == 'todas' else 'Só esta unidade' }}{{ ' · ' ~ x.incluido.quem ~ ' ' ~ x.incluido.quando if x.incluido.quem }}">incluído{{ ' · todas' if x.incluido.escopo == 'todas' }}</em>
       {% if pode_qtd %}<button type="submit" name="remover" value="{{ x.incluido.escopo }}::{{ x.chave }}" class="fi-x nao-imprime" aria-label="Remover {{ x.nome }}" onclick="return confirm('Remover {{ x.nome }} da ficha{{ ' de todas as unidades' if x.incluido.escopo == 'todas' }}?')">×</button>{% endif %}{% endif %}
-      <input type="hidden" name="item" value="{{ x.chave }}"></span>
+      <input type="hidden" name="item" value="{{ x.chave }}">{% if x.desc %}<small class="fi-desc">{{ x.desc }}</small>{% endif %}</span>
     <span class="n meta">{{ (x.plannix|qtd ~ (' ' ~ x.un if x.un else '')) if x.plannix is not none else '-' }}</span>
     <span class="n"><input name="usar::{{ x.chave }}" value="{{ x.efetivo|qtd }}" class="fi-qtd{{ ' mudou' if x.usar is not none and x.plannix is not none and x.usar != x.plannix }}" {{ '' if pode_qtd else 'readonly' }} inputmode="decimal" aria-label="Quantidade a usar de {{ x.nome }}"></span>
     <span><input name="local::{{ x.chave }}" value="{{ x.local or '' }}" aria-label="Local de {{ x.nome }}" class="fi-local"></span>
@@ -78,7 +79,9 @@
 <div class="fi-dois">
   <div>
     <h2 class="fi-sec">4. Acabamento</h2>
-    <div class="fi-opcoes">{% for a in ACABAMENTOS %}<label><input type="radio" name="acabamento" value="{{ a }}" {{ 'checked' if d.get('acabamento') == a }}> {{ a }}</label>{% endfor %}</div>
+    {% set acab = d.get('acabamento') or acab_plannix %}
+    <div class="fi-opcoes">{% for a in ACABAMENTOS %}<label><input type="radio" name="acabamento" value="{{ a }}" {{ 'checked' if acab == a }}> {{ a }}</label>{% endfor %}</div>
+    {% if px.acabamento %}<p class="meta" style="margin:4px 0 0">No Plannix: <b>{{ px.acabamento }}</b>{% if not d.get('acabamento') and acab_plannix %} (já marcado){% endif %}</p>{% endif %}
     <input name="acab_obs" value="{{ d.get('acab_obs', '') }}" placeholder="Observação do acabamento" style="margin-top:6px">
   </div>
   <div>
@@ -138,6 +141,7 @@
 .fi-st input:checked+span{background:var(--azul);border-color:var(--azul);color:#fff}
 .fi-st input[value="Falta"]:checked+span{background:#c62828;border-color:#c62828}
 .fi-st input:focus-visible+span{outline:2px solid var(--azul2)}
+.fi-desc{display:block;font-size:11px;color:#778;line-height:1.2}
 .fi-tag{font-style:normal;font-size:11px;background:#e3eefb;color:#0b4f8a;border-radius:4px;padding:0 5px;margin-left:4px}
 .fi-x{border:none;background:none;color:#c62828;font-size:16px;line-height:1;padding:0 4px;cursor:pointer;min-height:0}
 .fi-nota{font-size:11px;color:#8a5a00;margin:2px 0 0}

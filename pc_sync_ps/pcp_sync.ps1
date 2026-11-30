@@ -8,6 +8,7 @@
 #   powershell -ExecutionPolicy Bypass -File pcp_sync.ps1 status    (último envio)
 #   powershell -ExecutionPolicy Bypass -File pcp_sync.ps1 descobrir [código]  (mapa do banco do Plannix, só nomes)
 #   powershell -ExecutionPolicy Bypass -File pcp_sync.ps1 comparar  (banco x última exportação all_data da pasta)
+#   powershell -ExecutionPolicy Bypass -File pcp_sync.ps1 complementos [arquivo]  (complementos do banco x relatório exportado)
 #
 # Autodoc: lê só as pastas das obras ATIVAS no app e envia SÓ quando algo mudou.
 # Plannix (modo pasta): envia as exportações all_data / a_realizar salvas na pasta vigiada, só as novas ou alteradas.
@@ -511,6 +512,109 @@ function Comparar($cfg, [string]$caminho) {
     Log ("Comparação salva em plannix_comparacao.txt. Mande esse arquivo.")
 }
 
+# ------------------------------------------------------------ complementos (informações adicionais do cadastro de produtos)
+function Rodada-Complementos($cfg, $e, [bool]$testar = $false) {
+    if ((V $cfg "plannix" "modo" "desligado").ToLower() -ne "sql") { return }
+    if (-not (Test-Path (Join-Path $AQUI "complementos.sql"))) { Log "Complementos: falta o complementos.sql nesta pasta."; return }
+    $r = Plannix-Sql-Ler $cfg "complementos.sql"
+    if ($testar) { Log ("Complementos (banco) OK: {0} linhas." -f $r.linhas); return }
+    $h = Sha256Hex $r.corpo
+    $ult = $e["complementos"]; if (-not $ult) { $ult = @{} }
+    if ($ult["hash"] -eq $h) { Log "Complementos: sem mudança, nada enviado."; $e["complementos"] = $ult; return }
+    $x = App $cfg "/api/complementos" $r.corpo "text/tab-separated-values; charset=latin-1"
+    Log ("Complementos: enviado, {0} peças, {1} com complementos." -f $x.pecas, $x.com_itens)
+    $ult["hash"] = $h; $ult["enviado"] = (Get-Date).ToString("yyyy-MM-ddTHH:mm"); $e["complementos"] = $ult
+}
+
+function Soma-Norm([string]$a, [string]$b) {
+    $ci = [Globalization.CultureInfo]::InvariantCulture
+    return Norm (([decimal]::Parse($a, $ci) + [decimal]::Parse($b, $ci)).ToString($ci))
+}
+
+function Complementos-Do-Relatorio([byte[]]$b) {
+    # relatório "Complementos" do Plannix: uma coluna por complemento ("SIGLA und"), uma linha por peça
+    $ls = [Text.Encoding]::GetEncoding(28591).GetString($b) -split "`r?`n"
+    $i0 = 0; while ($i0 -lt $ls.Count -and -not $ls[$i0].StartsWith("Sigla`t")) { $i0++ }
+    if ($i0 -ge $ls.Count) { throw "O arquivo não parece o relatório de complementos (não achei a linha 'Sigla ...')." }
+    $cab = $ls[$i0].Split("`t")
+    $info = @("Sigla", "Nome da Obra", "Etapa", "Peça", "Código", "Produto", "Grupo", "Seção", "Detalhe")
+    $ic = [array]::IndexOf($cab, "Código")
+    $out = @{}
+    for ($k = $i0 + 1; $k -lt $ls.Count; $k++) {
+        $c = $ls[$k].Split("`t")
+        if ($c.Count -le $ic) { continue }
+        $cod = $c[$ic].Trim(); if ($cod -notmatch '^\d+$') { continue }
+        $it = @{}
+        for ($j = 0; $j -lt $cab.Count -and $j -lt $c.Count; $j++) {
+            $hd = $cab[$j]; if ($hd.Length -ge 2 -and $hd.StartsWith('"') -and $hd.EndsWith('"')) { $hd = $hd.Substring(1, $hd.Length - 2).Replace('""', '"') }
+            if (-not $hd -or $info -contains $hd) { continue }
+            $v = Norm $c[$j]; if ($v -eq "") { continue }
+            $nome = ($hd -replace '\s*und\d*\s*$', '').Trim().ToUpper()
+            if ($it.ContainsKey($nome)) { $it[$nome] = Soma-Norm $it[$nome] $v } else { $it[$nome] = $v }
+        }
+        $out[$cod] = $it
+    }
+    return $out
+}
+
+function Comparar-Complementos($cfg, [string]$caminho) {
+    $arq = $null
+    if ($caminho -and (Test-Path -LiteralPath $caminho)) { $arq = Get-Item -LiteralPath $caminho }
+    else {
+        $ach = @(); foreach ($p in (Pastas-Downloads $cfg)) { $ach += @(Get-ChildItem -LiteralPath $p -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)complement' }) }
+        $arq = $ach | Sort-Object LastWriteTime | Select-Object -Last 1
+    }
+    if (-not $arq) { throw "Não achei o relatório de complementos exportado do Plannix. Arraste o arquivo em cima do complementos.bat." }
+    Log ("Relatório: " + $arq.FullName)
+    Log "Lendo o banco do Plannix (complementos.sql)..."
+    $r = Plannix-Sql-Ler $cfg "complementos.sql"
+    $ls = [Text.Encoding]::GetEncoding(28591).GetString($r.corpo) -split "`n" | Where-Object { $_ -ne "" }
+    $cab = $ls[0].Split("`t")
+    $iC = [array]::IndexOf($cab, "Código"); $iX = [array]::IndexOf($cab, "Complemento"); $iQ = [array]::IndexOf($cab, "Quantidade")
+    $iT = [array]::IndexOf($cab, "Tipo"); $iL = [array]::IndexOf($cab, "Linhas"); $iA = [array]::IndexOf($cab, "Acabamento"); $iF = [array]::IndexOf($cab, "fck Saque")
+    $BAN = @{}; $tipos = @{}; $dup = 0; $acab = @{}; $fck = 0
+    foreach ($l in $ls[1..($ls.Count - 1)]) {
+        $c = $l.Split("`t"); $cod = $c[$iC].Trim()
+        if (-not $BAN.ContainsKey($cod)) { $BAN[$cod] = @{} }
+        if ($c[$iA]) { $acab[$c[$iA]] = 1 + [int]$acab[$c[$iA]] }
+        if ((Norm $c[$iF]) -ne "") { $fck++ }
+        $nome = $c[$iX].Trim().ToUpper(); if (-not $nome) { continue }
+        $v = Norm $c[$iQ]; if ($v -eq "") { continue }
+        if ([int]("0" + $c[$iL]) -gt 1) { $dup++ }
+        $tipos[$c[$iT]] = 1 + [int]$tipos[$c[$iT]]
+        if ($BAN[$cod].ContainsKey($nome)) { $BAN[$cod][$nome] = Soma-Norm $BAN[$cod][$nome] $v } else { $BAN[$cod][$nome] = $v }
+    }
+    $REL = Complementos-Do-Relatorio ([IO.File]::ReadAllBytes($arq.FullName))
+    $comuns = @($REL.Keys | Where-Object { $BAN.ContainsKey($_) })
+    $out = New-Object Collections.ArrayList
+    [void]$out.Add("Complementos: banco x relatório " + $arq.Name + " (" + $arq.LastWriteTime.ToString("dd/MM HH:mm") + ")")
+    [void]$out.Add(("Banco: {0} peças ({1} com complemento) | Relatório: {2} peças | Em comum: {3}" -f $BAN.Count, @($BAN.Keys | Where-Object { $BAN[$_].Count }).Count, $REL.Count, $comuns.Count))
+    [void]$out.Add(("Do relatório fora do banco: {0} (obras não ativas no app ou peças desativadas)" -f @($REL.Keys | Where-Object { -not $BAN.ContainsKey($_) }).Count))
+    $iguais = 0; $dif = New-Object Collections.ArrayList; $soA = @{}; $soB = @{}; $qtd = 0
+    foreach ($k in $comuns) {
+        $xr = $REL[$k]; $xb = $BAN[$k]; $ok = $true; $det = New-Object Collections.ArrayList
+        foreach ($n in $xr.Keys) {
+            if (-not $xb.ContainsKey($n)) { $ok = $false; $soA[$n] = 1 + [int]$soA[$n]; [void]$det.Add("$n=" + $xr[$n] + " só no relatório") }
+            elseif ($xb[$n] -ne $xr[$n]) { $ok = $false; $qtd++; [void]$det.Add("$n relatório " + $xr[$n] + " / banco " + $xb[$n]) }
+        }
+        foreach ($n in $xb.Keys) { if (-not $xr.ContainsKey($n)) { $ok = $false; $soB[$n] = 1 + [int]$soB[$n]; [void]$det.Add("$n=" + $xb[$n] + " só no banco") } }
+        if ($ok) { $iguais++ } elseif ($dif.Count -lt 60) { [void]$dif.Add($k + ": " + ($det -join "; ")) }
+    }
+    $pct = 0; if ($comuns.Count) { $pct = [Math]::Round(100.0 * $iguais / $comuns.Count, 1) }
+    [void]$out.Add(("Peças com os complementos iguais: {0} de {1} ({2}%)" -f $iguais, $comuns.Count, $pct))
+    [void]$out.Add(("Quantidade diferente: {0} itens | linhas repetidas no banco (mais de uma lista por peça): {1}" -f $qtd, $dup))
+    [void]$out.Add("Itens só no relatório (nome: peças): " + ((($soA.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 25) | ForEach-Object { $_.Key + ": " + $_.Value }) -join " | "))
+    [void]$out.Add("Itens só no banco (nome: peças): " + ((($soB.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 25) | ForEach-Object { $_.Key + ": " + $_.Value }) -join " | "))
+    [void]$out.Add("Tipos de complemento no banco (linhas): " + ((($tipos.GetEnumerator() | Sort-Object Value -Descending) | ForEach-Object { $_.Key + ": " + $_.Value }) -join " | "))
+    [void]$out.Add("Acabamentos no banco (peças): " + ((($acab.GetEnumerator() | Sort-Object Value -Descending) | ForEach-Object { $_.Key + ": " + $_.Value }) -join " | "))
+    [void]$out.Add("Peças com fck de saque no banco: " + $fck)
+    [void]$out.Add(""); [void]$out.Add("== DIFERENÇAS (até 60 peças)")
+    foreach ($x in $dif) { [void]$out.Add($x) }
+    $dest = Join-Path $AQUI "complementos_comparacao.txt"
+    [IO.File]::WriteAllLines($dest, [string[]]$out, $UTF8)
+    Log ("Comparação salva em complementos_comparacao.txt ({0}% iguais). Mande esse arquivo." -f $pct)
+}
+
 function Descobrir($cfg, [string]$procurar) {
     $cx = Sql-Conectar $cfg
     $out = New-Object Collections.ArrayList
@@ -573,7 +677,7 @@ function Rodar($cfg, [bool]$forcar) {
     [IO.File]::WriteAllText($TRAVA, [string]$PID)
     $e = Ler-Estado; $erro = 0
     try {
-        foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Pranchas", ${function:Rodada-Pranchas}))) {
+        foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Complementos", ${function:Rodada-Complementos}), @("Pranchas", ${function:Rodada-Pranchas}))) {
             try { & $p[1] $cfg $e $false } catch { Log ($p[0] + ": ERRO " + $_.Exception.Message); $erro = 1 }
         }
         Gravar-Estado $e
@@ -591,13 +695,14 @@ try {
         "testar" {
             Log ("App: " + (V $cfg "app" "url"))
             try { $s = App $cfg "/api/autodoc/obras"; Log ("App OK. Obras ativas: " + (@($s.siglas) -join ", ")) } catch { Log ("App: ERRO " + $_.Exception.Message); exit 1 }
-            foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Pranchas", ${function:Rodada-Pranchas}))) {
+            foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Complementos", ${function:Rodada-Complementos}), @("Pranchas", ${function:Rodada-Pranchas}))) {
                 try { & $p[1] $cfg @{} $true } catch { Log ($p[0] + ": ERRO " + $_.Exception.Message) }
             }
         }
         "status" { if (Test-Path $ESTADO) { Get-Content $ESTADO } else { "Nada enviado ainda." } }
         "descobrir" { Descobrir $cfg $Valor }
         "comparar" { Comparar $cfg $Valor }
+        "complementos" { Comparar-Complementos $cfg $Valor }
         default { Write-Host "Comandos: rodar | agora | testar | status" }
     }
 } catch { Log ("ERRO: " + $_.Exception.Message); exit 1 }

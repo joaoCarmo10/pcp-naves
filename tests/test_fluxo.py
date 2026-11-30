@@ -1525,3 +1525,30 @@ def test_pecas_sem_desenho_e_bloqueadas_em_excel(cliente):
     assert cab[7] == "Situação no Autodoc" and cab[11] == "Comentário"
     sits = {ws.cell(k, 8).value for k in range(6, ws.max_row + 1) if ws.cell(k, 2).value}
     assert "Bloqueado parcialmente" in sits and sits <= {"Sem desenho", "Bloqueado", "Bloqueado parcialmente"}
+
+
+def test_complementos_do_banco_na_ficha(cliente):
+    """O notebook manda os complementos lidos do banco; a ficha sai preenchida com a família do Plannix e o detalhe."""
+    import gzip, hashlib
+    from app.db import SessionLocal
+    from app.models import Config
+    cliente.post("/importar", files={"arquivo": ("obra.xls", COMPLETA)})
+    db = SessionLocal()
+    db.add(Config(chave="sync_token", valor=hashlib.sha256(b"tk").hexdigest()))
+    db.commit()
+    cab = ["Código", "Sigla Obra", "Peça", "Etapa", "Tipo", "Complemento", "Quantidade", "Unidade", "Detalhe", "Material",
+           "Dim A", "Dim B", "Dim C", "Peso (kg)", "Linhas", "Acabamento", "Concreto", "fck Saque", "Observação", "Detalhe Peça"]
+    linhas = [cab,
+              ["1003", "9999", "P1", "", "NEOPRENE", "NP3", "2", "un", "05", "Neoprene dureza 60", "20", "30", "2", "", "1", "Desempenado", "C40", "25", "Armar D-1", ""],
+              ["1003", "9999", "P1", "", "CONSOLO", "C01", "4", "un", "", "", "", "", "", "3,5", "1", "Desempenado", "C40", "25", "Armar D-1", ""],
+              ["1004", "9999", "P2", "", "", "", "", "", "", "", "", "", "", "", "", "", "C40", "25", "", ""]]
+    corpo = "\n".join("\t".join(l) for l in linhas).encode("latin-1")
+    r = cliente.post("/api/complementos", content=gzip.compress(corpo),
+                     headers={"Authorization": "Bearer tk", "Content-Encoding": "gzip", "Content-Type": "text/tab-separated-values"})
+    assert r.status_code == 200 and r.json()["pecas"] == 2 and r.json()["com_itens"] == 1, r.text
+    h = cliente.get("/ficha/1003").text
+    assert "Neoprene" in h and "Consolo" in h and "det. 05 · Neoprene dureza 60 · 20 x 30 x 2" in h
+    assert 'name="usar::NP3" value="2"' in h and "banco do Plannix" in h and "fck de saque 25 MPa" in h
+    assert 'value="Desempenado" checked' in h and "Armar D-1" in h
+    assert "Complementos das peças" in cliente.get("/importar").text
+    assert cliente.post("/api/complementos", content=corpo, headers={"Authorization": "Bearer errado"}).status_code == 401

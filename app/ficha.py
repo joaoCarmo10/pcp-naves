@@ -12,6 +12,7 @@ from . import autodoc
 from . import cadastro as cad
 from . import programacao as pg
 from .models import ComplementoPeca, FichaFab, ItemProg, Peca
+from .status import chave_natural as chave_nat
 
 FAMILIAS = [  # ordem na ficha
     ("Consolo", r"^(CONSOLO|C\d|CT\d)"),
@@ -78,6 +79,7 @@ def importar(db: Session, conteudo: bytes) -> dict:
         cod = r["Código"].strip()
         x = atuais.get(cod) or ComplementoPeca(codigo=cod)
         x.sigla, x.peca, x.itens, x.atualizado_em = r["Sigla"].strip()[:10], r["Peça"].strip()[:60], itens, datetime.now()
+        x.origem = "relatorio"
         if cod not in atuais:
             db.add(x)
         n += 1
@@ -97,6 +99,74 @@ def _prog(db: Session, codigo: str) -> ItemProg | None:
     return next((i for i in its if i.data >= hoje), its[-1] if its else None)
 
 
+def _f(v):
+    try:
+        x = float(str(v).replace(",", ".")) if str(v).strip() not in ("", "-") else None
+        return x if x else None
+    except ValueError:
+        return None
+
+
+def importar_banco(db: Session, conteudo: bytes) -> dict:
+    """Complementos lidos direto do banco do Plannix pelo notebook (complementos.sql): uma linha por peça física e
+    complemento. Guarda por código os itens (sigla: quantidade), o tipo oficial do Plannix e o detalhe de cada item, e
+    os dados da peça (acabamento, concreto, fck de saque, observação). Peça que veio sem complemento fica vazia."""
+    texto = conteudo.decode("latin-1")
+    df = pd.read_csv(io.StringIO(texto), sep="\t", dtype=str, keep_default_na=False, quoting=3)
+    faltam = {"Código", "Complemento", "Quantidade"} - set(df.columns)
+    if faltam:
+        raise ValueError("Arquivo de complementos sem as colunas: " + ", ".join(sorted(faltam)))
+    g: dict = {}
+    for r in df.to_dict("records"):
+        cod = str(r["Código"]).strip()
+        if not re.fullmatch(r"\d+", cod):
+            continue
+        x = g.setdefault(cod, {"sigla": str(r.get("Sigla Obra", "")).strip()[:10], "peca": str(r.get("Peça", "")).strip()[:60],
+                               "itens": {}, "det": {}, "dados": {}})
+        for k, campo in (("acabamento", "Acabamento"), ("concreto", "Concreto"), ("obs", "Observação"), ("detalhe", "Detalhe Peça")):
+            v = str(r.get(campo, "")).strip()
+            if v and v != "-":
+                x["dados"][k] = v[:200]
+        if _f(r.get("fck Saque")):
+            x["dados"]["fck_saque"] = _f(r.get("fck Saque"))
+        nome = str(r["Complemento"]).strip()
+        q = _f(r["Quantidade"])
+        if not nome or not q:
+            continue
+        x["itens"][nome] = round(x["itens"].get(nome, 0) + q, 3)
+        dims = [d for d in (_f(r.get("Dim A")), _f(r.get("Dim B")), _f(r.get("Dim C"))) if d]
+        x["det"][nome] = {k: v for k, v in {
+            "tipo": str(r.get("Tipo", "")).strip(), "un": str(r.get("Unidade", "")).strip(),
+            "det": str(r.get("Detalhe", "")).strip(), "mat": str(r.get("Material", "")).strip(),
+            "dim": " x ".join(f"{d:g}".replace(".", ",") for d in dims), "peso": _f(r.get("Peso (kg)"))}.items() if v}
+    atuais = {c.codigo: c for c in db.scalars(select(ComplementoPeca).where(ComplementoPeca.codigo.in_(list(g) or [""])))}
+    agora = datetime.now()
+    for cod, x in g.items():
+        c = atuais.get(cod) or ComplementoPeca(codigo=cod)
+        c.sigla, c.peca, c.itens, c.detalhes, c.dados, c.origem, c.atualizado_em = (
+            x["sigla"], x["peca"], x["itens"], x["det"], x["dados"], "banco", agora)
+        if cod not in atuais:
+            db.add(c)
+    db.commit()
+    return {"pecas": len(g), "com_itens": sum(1 for x in g.values() if x["itens"]),
+            "itens": sum(len(x["itens"]) for x in g.values())}
+
+
+def familia_do_item(nome: str, det: dict | None) -> str:
+    """Família pelo tipo oficial do Plannix (PJTIPOCOMPLEMENTO); sem ele, pelo começo do nome."""
+    t = ((det or {}).get("tipo") or "").strip()
+    if t:
+        return t[:1].upper() + t[1:].lower()
+    return familia(nome)
+
+
+def descricao_item(det: dict | None) -> str:
+    d = det or {}
+    partes = [f"det. {d['det']}" if d.get("det") else "", d.get("mat", ""), d.get("dim", ""),
+              f"{d['peso']:.2f} kg".replace(".", ",") if d.get("peso") else ""]
+    return " · ".join(x for x in partes if x)
+
+
 def montar(db: Session, codigo: str) -> dict | None:
     p = db.scalar(select(Peca).where(Peca.codigo == codigo))
     if not p:
@@ -108,6 +178,8 @@ def montar(db: Session, codigo: str) -> dict | None:
     it = _prog(db, codigo)
     comp = db.get(ComplementoPeca, codigo)
     plannix = dict(comp.itens) if comp else {}
+    dets = dict(comp.detalhes or {}) if comp else {}
+    dados_px = dict(comp.dados or {}) if comp else {}
     salvo = d.get("itens", {})
     tipo_f = db.get(FichaFab, chave_tipo(p))
     extras = {**{k: {**v, "escopo": "todas"} for k, v in ((tipo_f.dados or {}).get("extras", {}) if tipo_f else {}).items()},
@@ -118,10 +190,11 @@ def montar(db: Session, codigo: str) -> dict | None:
     grupos.setdefault("Armação", []).append({"chave": ARMACAO, "nome": "Armadura", "plannix": round(aco, 1) if aco else None,
                                              "un": "kg", **vazio, **salvo.get(ARMACAO, {})})
     antigos = {k for k in salvo if k != ARMACAO and k not in plannix and k not in extras}   # incluídos na versão anterior
-    for nome in sorted(set(plannix) | set(extras) | antigos, key=lambda k: (familia(k), k)):
+    for nome in sorted(set(plannix) | set(extras) | antigos, key=lambda k: (familia_do_item(k, dets.get(k)), chave_nat(k))):
         ex = extras.get(nome)
-        fam = (ex or {}).get("familia") or familia(nome)
-        x = {"chave": nome, "nome": nome, "plannix": plannix.get(nome), "un": "", **vazio, **salvo.get(nome, {})}
+        fam = (ex or {}).get("familia") or familia_do_item(nome, dets.get(nome))
+        x = {"chave": nome, "nome": nome, "plannix": plannix.get(nome), "un": (dets.get(nome) or {}).get("un", ""),
+             "desc": descricao_item(dets.get(nome)), **vazio, **salvo.get(nome, {})}
         if ex:
             x["incluido"] = ex
             if x["usar"] is None:
@@ -129,7 +202,7 @@ def montar(db: Session, codigo: str) -> dict | None:
         elif nome in antigos:
             x["incluido"] = {"escopo": "unidade", "quem": "", "quando": ""}
         grupos.setdefault(fam, []).append(x)
-    ordem = ["Armação"] + [fm for fm, _ in FAMILIAS] + ["Outros"]
+    ordem = ["Armação"] + [fm for fm, _ in FAMILIAS] + sorted(k for k in grupos if k not in {fm for fm, _ in FAMILIAS} | {"Armação", "Outros"}) + ["Outros"]
     grupos_l = []
     for fm in ordem:
         if fm not in grupos:
@@ -139,14 +212,15 @@ def montar(db: Session, codigo: str) -> dict | None:
             x["efetivo"] = x["usar"] if x["usar"] is not None else x["plannix"]
         un = sum(x["efetivo"] or 0 for x in its) if fm != "Armação" else None
         grupos_l.append((fm, its, un))
-    nao_leva = [fm for fm, _ in FAMILIAS if fm not in grupos]
+    nao_leva = [] if any(dets.values()) else [fm for fm, _ in FAMILIAS if fm not in grupos]
     n_itens = sum(len(its) for _, its, _ in grupos_l)
     unidades = list(db.scalars(select(Peca).where(Peca.obra_id == p.obra_id, Peca.peca == p.peca).order_by(Peca.codigo)))
     prot = "Não"
     if p.modelo_protensao or (c and c.cordoalhas):
         prot = " · ".join(x for x in [p.modelo_protensao,
                                       f"{c.cordoalhas} cordoalhas Ø{c.cord_diam}" if c and c.cordoalhas else ""] if x)
-    info = [x for x in [ad.observacoes if ad and ad.observacoes else "", it.obs if it and it.obs else "",
+    info = [x for x in [dados_px.get("obs", ""), dados_px.get("detalhe", ""),
+                        ad.observacoes if ad and ad.observacoes else "", it.obs if it and it.obs else "",
                         c.etapa2_obs if c and c.etapa2_obs else ""] if x]
     cons_padrao = "2" if (c and c.etapa2 == "sim") else ("1" if c and c.etapa2 == "nao" else "")
     return {
@@ -154,6 +228,8 @@ def montar(db: Session, codigo: str) -> dict | None:
         "n_itens": n_itens, "nao_leva": nao_leva, "FAMILIAS_TODAS": [fm for fm, _ in FAMILIAS] + ["Outros"],
         "pos": next((k + 1 for k, u in enumerate(unidades) if u.codigo == p.codigo), 1),
         "prot": prot, "info": " · ".join(info), "cons_padrao": cons_padrao, "tem_complemento": comp is not None,
+        "comp": comp, "px": dados_px,
+        "acab_plannix": next((a for a in ACABAMENTOS if dados_px.get("acabamento", "").strip().lower().startswith(a.lower()[:4])), ""),
         "nave": d.get("nave") or (it.nave if it else ""), "forma": d.get("forma") or (it.forma if it else ""),
         "data": d.get("data") or (it.data.strftime("%d/%m/%Y") if it else ""),
         "ACABAMENTOS": ACABAMENTOS, "STATUS_ITEM": STATUS_ITEM, "CONSOLOS": CONSOLOS, "ETAPAS_FB": ETAPAS_FB,

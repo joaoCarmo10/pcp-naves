@@ -53,6 +53,12 @@ def migrar():
     if "pecas" in insp.get_table_names() and "etapa" not in {c["name"] for c in insp.get_columns("pecas")}:
         with engine.begin() as cx:
             cx.execute(text("ALTER TABLE pecas ADD COLUMN etapa VARCHAR(80) DEFAULT ''"))
+    if "complementos_peca" in insp.get_table_names():
+        cols = {c["name"] for c in insp.get_columns("complementos_peca")}
+        with engine.begin() as cx:
+            for col, tipo in (("detalhes", "JSON"), ("dados", "JSON"), ("origem", "VARCHAR(20) DEFAULT 'relatorio'")):
+                if col not in cols:
+                    cx.execute(text(f"ALTER TABLE complementos_peca ADD COLUMN {col} {tipo}"))
     if "quadro_itens" in insp.get_table_names():
         cols = {c["name"] for c in insp.get_columns("quadro_itens")}
         with engine.begin() as cx:

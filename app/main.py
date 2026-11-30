@@ -121,7 +121,7 @@ async def contato_do_pc(request: Request, call_next):
     """Toda chamada aceita do PC da fábrica (Plannix, Autodoc, pranchas) conta como contato, mesmo quando os dados não
     mudaram. Guarda também a hora do relógio do notebook (cabeçalho X-PC-Hora), quando o script manda."""
     resp = await call_next(request)
-    if request.url.path.startswith(("/api/plannix", "/api/autodoc")) and resp.status_code < 400:
+    if request.url.path.startswith(("/api/plannix", "/api/autodoc", "/api/complementos")) and resp.status_code < 400:
         try:
             with SessionLocal() as db:
                 _cfg_grava(db, "pc_contato", datetime.now(plannix.BAHIA).replace(tzinfo=None).isoformat(timespec="seconds"))
@@ -143,7 +143,7 @@ async def exige_login(request: Request, call_next):
     request.state.usuario = None
     request.state.niveis = {m: 2 for m in acesso.MODULOS}
     request.state.nivel_pagina = 2
-    if not SENHA or caminho.startswith(("/static", "/login", "/saude", "/armador/", "/api/plannix", "/api/autodoc")):
+    if not SENHA or caminho.startswith(("/static", "/login", "/saude", "/armador/", "/api/plannix", "/api/autodoc", "/api/complementos")):
         return await call_next(request)
     quer_json = "application/json" in request.headers.get("content-type", "") or request.headers.get("accept", "").startswith("application/json")
     with SessionLocal() as db:
@@ -302,6 +302,7 @@ def importar_form(request: Request, db: Session = Depends(get_db)):
     u = request.state.usuario
     return tpl.TemplateResponse(request, "importar.html", {"imps": imps, "msg": request.query_params.get("msg"), "erro": request.query_params.get("erro"),
                                                            "sync": _sync_status(db), "admin": (u is None) or u.admin, "ad": _autodoc_status(db), "conf": _conf_auto(db),
+        "compl": json.loads(_cfg(db, "complementos_banco") or "null"),
                                                            "base": ultima_base(db)})
 
 
@@ -531,6 +532,27 @@ def importar_reprocessar(request: Request, db: Session = Depends(get_db)):
     r = imp.resumo
     msg = f"Reprocessado: {r['linhas']} linhas, {r.get('removidas', 0)} peças que saíram do Plannix removidas."
     return RedirectResponse(f"/importar?msg={quote(msg)}", status_code=303)
+
+
+@app.post("/api/complementos")
+async def complementos_automatico(request: Request, db: Session = Depends(get_db)):
+    """Complementos das peças lidos do banco do Plannix pelo notebook (complementos.sql). Mesmo token do Plannix."""
+    import gzip
+    from . import ficha as fch
+    tok = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+    guardado = _cfg(db, "sync_token")
+    if not tok or not guardado or not hmac.compare_digest(hashlib.sha256(tok.encode()).hexdigest(), guardado):
+        return JSONResponse({"ok": False, "erro": "Token inválido. Gere um novo em Importar dados."}, status_code=401)
+    conteudo = await request.body()
+    if request.headers.get("content-encoding", "") == "gzip":
+        conteudo = gzip.decompress(conteudo)
+    try:
+        r = fch.importar_banco(db, conteudo)
+    except ValueError as e:
+        return JSONResponse({"ok": False, "erro": str(e)[:300]}, status_code=400)
+    _cfg_grava(db, "complementos_banco", json.dumps({"quando": datetime.now(plannix.BAHIA).strftime("%d/%m/%Y %H:%M"), **r}))
+    db.commit()
+    return {"ok": True, **r}
 
 
 @app.post("/api/plannix")

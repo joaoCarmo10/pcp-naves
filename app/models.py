@@ -334,6 +334,9 @@ class ComplementoPeca(Base):
     sigla: Mapped[str] = mapped_column(String(10), default="")
     peca: Mapped[str] = mapped_column(String(60), default="")
     itens: Mapped[dict] = mapped_column(JSON, default=dict)                   # {"LUVA 20mm": 4, ...} só os não zerados
+    detalhes: Mapped[dict | None] = mapped_column(JSON, nullable=True)        # por item: tipo, unidade, detalhe, material, dimensões
+    dados: Mapped[dict | None] = mapped_column(JSON, nullable=True)           # da peça: acabamento, concreto, fck de saque, observação
+    origem: Mapped[str] = mapped_column(String(20), default="relatorio")      # banco (notebook) | relatorio (arquivo)
     atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
 
