@@ -1967,8 +1967,11 @@ async def ficha_salvar(request: Request, codigo: str, db: Session = Depends(get_
         _404()
     u = request.state.usuario
     pode_qtd = u is None or u.admin or u.perfil in ("PCP", "Administrador")
-    f = fch.salvar(db, codigo, await request.form(), (u.nome if u else "PCP"), pode_qtd, pode_incluir=True)
+    form = await request.form()
+    f = fch.salvar(db, codigo, form, (u.nome if u else "PCP"), pode_qtd, pode_incluir=True)
     msg, ancora = "Ficha salva.", ""
+    if not (form.get("novo_item") or "").strip() and ((form.get("novo_onde") or "").strip() or (form.get("novo_qtd") or "").strip()):
+        msg = "Ficha salva, mas o item a mais não entrou: faltou escrever o nome do item."
     inc = getattr(f, "incluido_agora", None)
     if inc:
         esc = "todas as unidades" if inc[2] == "todas" else "só esta unidade"

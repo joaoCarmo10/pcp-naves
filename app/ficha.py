@@ -388,7 +388,8 @@ def salvar(db: Session, codigo: str, form, quem: str, pode_qtd: bool, pode_inclu
         db.add(f)
     d = dict(f.dados or {})
     alt = list(f.alteracoes or [])
-    agora = datetime.now().strftime("%d/%m/%Y %H:%M")
+    from .plannix import BAHIA
+    agora = datetime.now(BAHIA).strftime("%d/%m/%Y %H:%M")
     for k in ("nave", "forma", "data", "acabamento", "acab_obs", "cons_metodo", "cons_tipo", "obs"):
         d[k] = (form.get(k) or "").strip()[:300]
     itens = dict(d.get("itens", {}))

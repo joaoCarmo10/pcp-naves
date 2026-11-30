@@ -1125,6 +1125,8 @@ def test_ficha_de_fabricacao(cliente):
     r = cliente.post(f"/ficha/{p.codigo}", data={"novo_familia": "Luva", "novo_item": "Luva 16 mm", "novo_onde": "consolo C1", "novo_qtd": "2", "novo_escopo": "unidade"}, follow_redirects=False)
     assert r.status_code == 303 and "#it-" in r.headers["location"] and "msg=" in r.headers["location"]
     hr = cliente.get(r.headers["location"].split("#")[0]).text
+    r2 = cliente.post(f"/ficha/{p.codigo}", data={"novo_item": "", "novo_onde": "consolo C2", "novo_qtd": "1"})
+    assert "faltou escrever o nome do item" in r2.text
     assert "Incluído: Luva 16 mm em Luva (só esta unidade)." in hr
     h = cliente.get(f"/ficha/{p.codigo}").text
     assert "Onde: consolo C1" in h and "Itens a mais para produzir" in h and 'name="status::' not in h
