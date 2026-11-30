@@ -45,7 +45,7 @@ def familia(coluna: str) -> str:
 
 
 def _nome_col(c: str) -> str:
-    return re.sub(r"\s*und\d*\s*$", "", str(c)).strip()
+    return nome_item(re.sub(r"\s*und\d*\s*$", "", str(c)))
 
 
 # ---------------------------------------------------------------- importação da tabela de complementos
@@ -129,7 +129,7 @@ def importar_banco(db: Session, conteudo: bytes) -> dict:
                 x["dados"][k] = v[:200]
         if _f(r.get("fck Saque")):
             x["dados"]["fck_saque"] = _f(r.get("fck Saque"))
-        nome = str(r["Complemento"]).strip()
+        nome = nome_item(str(r["Complemento"]))
         q = _f(r["Quantidade"])
         if not nome or not q:
             continue
@@ -152,11 +152,28 @@ def importar_banco(db: Session, conteudo: bytes) -> dict:
             "itens": sum(len(x["itens"]) for x in g.values())}
 
 
+# tipo do complemento no Plannix (PJTIPOCOMPLEMENTO) -> família na ficha
+FAM_PLANNIX = {
+    "consolo": "Consolo", "luva": "Luva", "bainha": "Bainha", "neoprene": "Neoprene / elastômero",
+    "inserto": "Inserto", "insert": "Inserto", "inserto de emenda": "Inserto de emenda",
+    "spda": "SPDA / aterramento", "aterrinser": "SPDA / aterramento", "bandeira": "SPDA / aterramento",
+    "tubo-içamento": "Içamento", "tubo-icamento": "Içamento", "enchimento": "Enchimento / EPS",
+    "generico": "Genérico", "genérico": "Genérico",
+}
+
+
+def nome_item(nome: str) -> str:
+    """Mesmo item vindo do relatório (cp1252) ou do banco: aspas curvas viram aspas retas, sem espaço sobrando."""
+    for a in ("\x93", "\x94", "\u201c", "\u201d", "\u2033"):
+        nome = nome.replace(a, '"')
+    return re.sub(r"\s+", " ", nome).strip()
+
+
 def familia_do_item(nome: str, det: dict | None) -> str:
     """Família pelo tipo oficial do Plannix (PJTIPOCOMPLEMENTO); sem ele, pelo começo do nome."""
     t = ((det or {}).get("tipo") or "").strip()
     if t:
-        return t[:1].upper() + t[1:].lower()
+        return FAM_PLANNIX.get(t.lower(), t if len(t) <= 3 else t[:1].upper() + t[1:].lower())
     return familia(nome)
 
 
@@ -229,7 +246,7 @@ def montar(db: Session, codigo: str) -> dict | None:
         "pos": next((k + 1 for k, u in enumerate(unidades) if u.codigo == p.codigo), 1),
         "prot": prot, "info": " · ".join(info), "cons_padrao": cons_padrao, "tem_complemento": comp is not None,
         "comp": comp, "px": dados_px,
-        "acab_plannix": next((a for a in ACABAMENTOS if dados_px.get("acabamento", "").strip().lower().startswith(a.lower()[:4])), ""),
+        "acab_plannix": next((a for a in ACABAMENTOS if dados_px.get("acabamento", "").strip().lower() == a.lower()), ""),
         "nave": d.get("nave") or (it.nave if it else ""), "forma": d.get("forma") or (it.forma if it else ""),
         "data": d.get("data") or (it.data.strftime("%d/%m/%Y") if it else ""),
         "ACABAMENTOS": ACABAMENTOS, "STATUS_ITEM": STATUS_ITEM, "CONSOLOS": CONSOLOS, "ETAPAS_FB": ETAPAS_FB,

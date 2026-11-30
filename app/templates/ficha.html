@@ -81,7 +81,7 @@
     <h2 class="fi-sec">4. Acabamento</h2>
     {% set acab = d.get('acabamento') or acab_plannix %}
     <div class="fi-opcoes">{% for a in ACABAMENTOS %}<label><input type="radio" name="acabamento" value="{{ a }}" {{ 'checked' if acab == a }}> {{ a }}</label>{% endfor %}</div>
-    {% if px.acabamento %}<p class="meta" style="margin:4px 0 0">No Plannix: <b>{{ px.acabamento }}</b>{% if not d.get('acabamento') and acab_plannix %} (já marcado){% endif %}</p>{% endif %}
+    {% if acab_plannix and not d.get('acabamento') %}<p class="meta" style="margin:4px 0 0">Marcado pelo Plannix: <b>{{ px.acabamento }}</b></p>{% endif %}
     <input name="acab_obs" value="{{ d.get('acab_obs', '') }}" placeholder="Observação do acabamento" style="margin-top:6px">
   </div>
   <div>

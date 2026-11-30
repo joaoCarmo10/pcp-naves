@@ -1549,6 +1549,6 @@ def test_complementos_do_banco_na_ficha(cliente):
     h = cliente.get("/ficha/1003").text
     assert "Neoprene" in h and "Consolo" in h and "det. 05 · Neoprene dureza 60 · 20 x 30 x 2" in h
     assert 'name="usar::NP3" value="2"' in h and "banco do Plannix" in h and "fck de saque 25 MPa" in h
-    assert 'value="Desempenado" checked' in h and "Armar D-1" in h
+    assert 'value="Desempenado" checked' in h and "Armar D-1" in h and "Neoprene / elastômero" in h
     assert "Complementos das peças" in cliente.get("/importar").text
     assert cliente.post("/api/complementos", content=corpo, headers={"Authorization": "Bearer errado"}).status_code == 401
