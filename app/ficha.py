@@ -272,12 +272,16 @@ def resumo_tipos(db: Session) -> list[dict]:
     total = set((_json.loads(cfg.valor).get("tipos_total") or []) if cfg and cfg.valor else [])
     prod = dict(db.execute(select(Peca.codigo, Peca.produto)).all())
     pecas, itens, produtos, ex, conf = Counter(), defaultdict(Counter), defaultdict(Counter), {}, Counter()
+    pares = defaultdict(Counter)   # (unidades, quantidade do Plannix): mostra se a quantidade cresce com as unidades
     for c in db.scalars(select(ComplementoPeca).where(ComplementoPeca.origem == "banco")):
         vistos = set()
         for nome, det in (c.detalhes or {}).items():
             t = ((det or {}).get("tipo") or "(sem tipo)").strip()
             itens[t][nome] += 1
             conf[t] += bool((det or {}).get("conferir") or (det or {}).get("aprox"))
+            u = (det or {}).get("unid") or 0
+            if u > 1:
+                pares[t][(u, (det or {}).get("total_tipo") or (c.itens or {}).get(nome))] += 1
             ex.setdefault((t, nome), (c.codigo, f"{c.sigla} {c.peca}".strip(), (c.itens or {}).get(nome), (det or {}).get("un", ""), descricao_item(det)))
             if t not in vistos:
                 vistos.add(t)
@@ -285,7 +289,8 @@ def resumo_tipos(db: Session) -> list[dict]:
                 produtos[t][(prod.get(c.codigo) or "?").strip().upper()] += 1
     return [{"tipo": t, "familia": familia_do_item("", {"tipo": t}) if t != "(sem tipo)" else "", "pecas": n,
              "n_itens": len(itens[t]), "itens": itens[t].most_common(12), "produtos": produtos[t].most_common(5),
-             "ex": ex.get((t, itens[t].most_common(1)[0][0])), "total": t in total, "conferir": conf[t]}
+             "ex": ex.get((t, itens[t].most_common(1)[0][0])), "total": t in total, "conferir": conf[t],
+             "pares": " ".join(f"{u}u:{q:g}x{n}" for (u, q), n in sorted(pares[t].items(), key=lambda kv: -kv[1])[:25])}
             for t, n in pecas.most_common()]
 
 

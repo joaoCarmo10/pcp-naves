@@ -54,7 +54,7 @@
      {% else %}Ainda não chegaram do banco: o notebook precisa da atualização com o <b>complementos.sql</b>. Enquanto isso, dá para importar aqui o relatório de complementos exportado do Plannix.{% endif %}</p>
   {% if compl_tipos %}<details style="margin-top:6px"><summary>Tipos de complemento no Plannix ({{ compl_tipos|length }})</summary>
   <table class="tab" style="margin-top:6px"><thead><tr><th>Tipo no Plannix</th><th>Na ficha</th><th>Peças</th><th>Quantidade no Plannix</th><th>Em que produto</th><th>Itens mais comuns (peças)</th></tr></thead><tbody>
-  {% for t in compl_tipos %}<tr><td><b>{{ t.tipo }}</b></td><td>{{ t.familia }}</td><td>{{ t.pecas }}</td>
+  {% for t in compl_tipos %}<tr data-pares="{{ t.pares }}"><td><b>{{ t.tipo }}</b></td><td>{{ t.familia }}</td><td>{{ t.pecas }}</td>
     <td>{% if t.total %}<b>total do tipo</b>: a ficha divide pelas unidades{% if t.conferir %} · <span style="color:#b45309">{{ t.conferir }} a conferir</span>{% endif %}{% else %}por unidade{% endif %}</td>
     <td>{% for p, n in t.produtos %}{{ p }} {{ n }}{% if not loop.last %} · {% endif %}{% endfor %}</td>
     <td>{% for i, n in t.itens %}{{ i }} ({{ n }}){% if not loop.last %} · {% endif %}{% endfor %}{% if t.n_itens > 12 %} · +{{ t.n_itens - 12 }} itens{% endif %}
