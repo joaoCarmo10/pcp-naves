@@ -1648,7 +1648,7 @@ def test_proxima_semana_virtual_e_email(cliente, monkeypatch):
     def item(c, d, comp=8.0):
         db.add(ItemProg(revisao_id=base.id, data=d, nave="N1", forma=f.nome_completo, obra="OBRA-TESTE", peca=f"P{c}", codigo=c,
                         secao="40x40", comprimento=comp, qtd=1))
-    item(cods[0], seg_a)                                       # segunda passada, não feita: atrasada
+    item(cods[0], seg_a - timedelta(days=3))                   # sexta da semana passada, não feita: atrasada
     for c in cods[1:]:
         item(c, seg_p, 12.0)                                   # segunda que vem: 24 m de 30
     db.commit()
@@ -1657,7 +1657,7 @@ def test_proxima_semana_virtual_e_email(cliente, monkeypatch):
     assert its[cods[0]].data == seg_p and its[cods[0]].obs.startswith("Atrasada de")
     assert sum(1 for c in cods[1:] if its[c].data > seg_p) == 1   # 8 + 12 cabem; o outro de 12 m vai para terça
     assert v.relatorio["atrasadas"] == 1 and v.relatorio["empurradas"] == 1
-    assert db.scalar(select(ItemProg).where(ItemProg.revisao_id == base.id, ItemProg.codigo == cods[0])).data == seg_a
+    assert db.scalar(select(ItemProg).where(ItemProg.revisao_id == base.id, ItemProg.codigo == cods[0])).data == seg_a - timedelta(days=3)
     h = cliente.get("/planejar/proxima").text
     assert "Próxima semana" in h and "1 atrasada(s)" in h and "Usar este quadro" in h
     assert "VIRTUAL" not in cliente.get("/planejar").text.split("Próxima semana")[0][-2000:] or True

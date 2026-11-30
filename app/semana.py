@@ -1,7 +1,8 @@
 """Quadro virtual da próxima semana e o e-mail de sábado.
 
 A semana atual é imutável. A próxima semana é recalculada a partir do plano principal (revisão vigente):
-1. peça da semana atual que passou do dia e não foi fabricada entra na frente da semana seguinte, na fôrma em que estava;
+1. peça da semana atual ou da passada que passou do dia e não foi fabricada entra na frente da semana seguinte, na fôrma
+   em que estava, a mais antiga primeiro;
 2. o planejado da semana seguinte vem depois, na ordem do plano; o que não cabe escorre para o dia seguinte e, no fim
    da semana, vai para "não coube";
 3. sobrando espaço em célula vazia, o autopreenchimento completa com as regras de sempre (encaixe, capacidade, uma
@@ -61,7 +62,8 @@ def gerar(db: Session, hoje: date | None = None) -> RevisaoProg | None:
         db.flush()
     db.execute(delete(ItemProg).where(ItemProg.revisao_id == v.id))
 
-    itens = list(db.scalars(select(ItemProg).where(ItemProg.revisao_id == base.id, ItemProg.data >= seg_a)
+    desde = seg_a - timedelta(days=7)          # atrasadas da semana passada também (ex.: qui/sex/sáb que não saíram)
+    itens = list(db.scalars(select(ItemProg).where(ItemProg.revisao_id == base.id, ItemProg.data >= desde)
                             .order_by(ItemProg.data, ItemProg.id)))
     cods = [i.codigo for i in itens if i.codigo]
     fab = {c for (c,) in db.execute(select(Peca.codigo).where(Peca.fabricada.is_(True), Peca.codigo.in_(cods or [""])))}
@@ -71,7 +73,7 @@ def gerar(db: Session, hoje: date | None = None) -> RevisaoProg | None:
         return seg_a <= i.data < seg_p and i.data >= hoje and not fim_de_semana
 
     futuro = {i.codigo for i in vivos if i.codigo and (i.data >= seg_p or ainda_na_semana(i))}
-    atrasadas = [i for i in vivos if i.codigo and seg_a <= i.data < seg_p and not ainda_na_semana(i) and i.codigo not in futuro]
+    atrasadas = [i for i in vivos if i.codigo and i.data < seg_p and not ainda_na_semana(i) and i.codigo not in futuro]
     vistos: set[str] = set()
     atrasadas = [i for i in atrasadas if not (i.codigo in vistos or vistos.add(i.codigo))]
     planejadas = [i for i in vivos if seg_p <= i.data <= sab_p]
