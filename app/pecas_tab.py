@@ -211,6 +211,18 @@ def planilha(dados: dict) -> bytes:
 
 # ---------------------------------------------------------------- lista enxuta (visão principal do módulo)
 
+FILTROS_AD = {"pendencia": ("Sem desenho", "Bloqueado", "Bloqueado parcialmente"), "sem": ("Sem desenho",),
+              "bloqueado": ("Bloqueado",), "parcial": ("Bloqueado parcialmente",), "aprovado": ("Aprovado",)}
+
+
+def situacao_autodoc(ad) -> str:
+    """Sem desenho, Aprovado, Bloqueado, Bloqueado parcialmente ou o status que o Autodoc trouxer."""
+    if not ad:
+        return "Sem desenho"
+    st = (ad.status or "").strip()
+    return {"aprovado": "Aprovado", "bloqueado": "Bloqueado", "bloqueado parcialmente": "Bloqueado parcialmente"}.get(st.lower(), st or "Sem status")
+
+
 def lista(db: Session, qp) -> dict:
     """Um tipo de peça por linha: obra, nome, tipo, realizado/planejado, Autodoc, seção, altura, comprimento, cabos,
     bitola, fôrmas onde cabe e link da prancha. Mesmo nome em itens diferentes do contrato com a mesma seção e
@@ -218,7 +230,7 @@ def lista(db: Session, qp) -> dict:
     from datetime import date
     from . import autodoc, formas as fm
     f = {"obra": qp.get("obra") or "", "tipo": qp.get("tipo") or "", "status": qp.get("status") or "a_realizar",
-         "q": qp.get("q") or ""}
+         "q": qp.get("q") or "", "ad": qp.get("ad") or ""}
     obras = {o.id: o for o in db.scalars(select(Obra))}
     idx, ad_idx = cad.indice(db), autodoc.indice(db)
     fs = [x for x in fm.vigentes(db, date.today()) if x.situacao == "ativa"]
@@ -234,9 +246,11 @@ def lista(db: Session, qp) -> dict:
             larg, alt = dim_secao(p.secao, p.produto)
             t = g[k] = {"o": obras[p.obra_id], "nome": p.peca, "produto": p.produto, "secao": p.secao, "alt": alt,
                         "comp": p.comprimento, "n": 0, "fab": 0, "c": cad.de_peca(idx, p), "formas": cabe[ck],
-                        "ad": autodoc.de(ad_idx, p.obra_id, p.peca)}
+                        "ad": autodoc.de(ad_idx, p.obra_id, p.peca), "pend_cods": []}
         t["n"] += 1
         t["fab"] += 1 if p.fabricada else 0
+        if not p.fabricada:
+            t["pend_cods"].append(p.codigo)
     busca = cad._canon(f["q"].strip())
     ativas = {o.id for o in obras.values() if o.ativa}
 
@@ -250,6 +264,8 @@ def lista(db: Session, qp) -> dict:
         if f["status"] == "a_realizar" and t["fab"] >= t["n"]:
             return False
         if f["status"] == "realizado" and t["fab"] < t["n"]:
+            return False
+        if f["ad"] and situacao_autodoc(t["ad"]) not in FILTROS_AD.get(f["ad"], (f["ad"],)):
             return False
         return not busca or busca in cad._canon(t["nome"])
 
@@ -324,3 +340,73 @@ td {font-size: 7pt; padding: 1.5pt 3pt; border-bottom: 0.5pt solid #ccc;} .n {te
         p.insert_text((28, h - 16), f"PCP Naves · Peças · página {i + 1} de {len(doc)}", fontsize=7, color=(0.45, 0.45, 0.45))
     buf.close()
     return doc.tobytes(garbage=3, deflate=True)
+
+
+def excel_lista(db: Session, dados: dict, base: str) -> bytes:
+    """A lista filtrada em Excel, com colunas em branco para o PCP comentar (comentário, responsável, prazo)."""
+    import io
+    from datetime import date
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.table import Table, TableStyleInfo
+    from . import programacao as pg
+    prog = pg.codigos_programados(db)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Peças"
+    f = dados["f"]
+    filtro = " · ".join(x for x in (f"obra {f['obra']}" if f["obra"] else "", f"tipo {f['tipo']}" if f["tipo"] else "",
+                                    {"pendencia": "sem desenho ou bloqueadas", "sem": "sem desenho", "bloqueado": "bloqueadas",
+                                     "parcial": "bloqueadas parcialmente", "aprovado": "aprovadas"}.get(f["ad"], ""),
+                                    {"a_realizar": "a realizar", "realizado": "realizadas"}.get(f["status"], "")) if x)
+    ws["A1"] = "Peças por situação no Autodoc"
+    ws["A1"].font = Font(name="Arial", bold=True, size=13)
+    ws["A2"] = f"Filtro: {filtro or 'todas'} · Base Plannix {base} · gerado em {date.today():%d/%m/%Y}"
+    ws["A2"].font = Font(name="Arial", size=9, color="666666")
+    ws["A3"] = "Colunas em amarelo são para preencher."
+    ws["A3"].font = Font(name="Arial", size=9, italic=True, color="666666")
+    cab = ["Obra | etapa", "Peça", "Tipo", "Seção", "Compr. (m)", "A realizar (un)", "Total (un)", "Situação no Autodoc",
+           "Revisão", "Desenho no Autodoc", "Próxima data programada", "Comentário", "Responsável", "Prazo"]
+    r0 = 5
+    for c, h in enumerate(cab, 1):
+        x = ws.cell(r0, c, h)
+        x.font = Font(name="Arial", bold=True, color="FFFFFF")
+        x.fill = PatternFill("solid", fgColor="1F3864")
+        x.alignment = Alignment(vertical="center", wrap_text=True)
+    amarelo = PatternFill("solid", fgColor="FFF4B8")
+    cores = {"Sem desenho": "FDECEA", "Bloqueado": "FDE2D0", "Bloqueado parcialmente": "FFF1D6"}
+    fino = Side(style="thin", color="D0D7E2")
+    for k, t in enumerate(dados["linhas"], r0 + 1):
+        ad = t["ad"]
+        sit = situacao_autodoc(ad)
+        datas = [prog[c] for c in t["pend_cods"] if c in prog]
+        link = (ad.url or ad.link) if ad else ""
+        vals = [t["o"].nome, t["nome"], t["produto"], t["secao"], round(t["comp"], 2) if t["comp"] else None,
+                t["n"] - t["fab"], t["n"], sit, (f"R{ad.revisao}" if ad and ad.revisao else ""),
+                (ad.codigo if ad else ""), min(datas) if datas else None, None, None, None]
+        for c, v in enumerate(vals, 1):
+            x = ws.cell(k, c, v)
+            x.font = Font(name="Arial", size=10)
+            x.border = Border(bottom=fino)
+            x.alignment = Alignment(vertical="top", wrap_text=c in (1, 10, 12))
+        if sit in cores:
+            ws.cell(k, 8).fill = PatternFill("solid", fgColor=cores[sit])
+        if link and link.startswith("http"):
+            ws.cell(k, 10).hyperlink = link
+            ws.cell(k, 10).font = Font(name="Arial", size=10, color="0B5394", underline="single")
+        ws.cell(k, 11).number_format = "DD/MM/YYYY"
+        ws.cell(k, 14).number_format = "DD/MM/YYYY"
+        for c in (12, 13, 14):
+            ws.cell(k, c).fill = amarelo
+    fim = r0 + max(1, len(dados["linhas"]))
+    ws.add_table(Table(displayName="Pecas", ref=f"A{r0}:{get_column_letter(len(cab))}{fim}",
+                       tableStyleInfo=TableStyleInfo(name="TableStyleLight1", showRowStripes=False)))
+    for c, w in enumerate([34, 14, 13, 12, 10, 10, 9, 22, 9, 34, 14, 48, 18, 12], 1):
+        ws.column_dimensions[get_column_letter(c)].width = w
+    ws.freeze_panes = f"C{r0 + 1}"
+    tot = ws.cell(fim + 2, 1, f"{len(dados['linhas'])} tipos de peça · {sum(t['n'] - t['fab'] for t in dados['linhas'])} unidades a realizar")
+    tot.font = Font(name="Arial", size=9, color="666666")
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

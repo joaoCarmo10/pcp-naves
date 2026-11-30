@@ -1501,3 +1501,27 @@ def test_andamento_das_tarefas(cliente):
     r = qd.resumo(cliente.get("/quadro/itens").json()["itens"])
     assert r["total"] == 1 and r["feito"] == 1 and r["pct"] == 100
     assert "Andamento" in cliente.get("/quadro").text
+
+
+def test_pecas_sem_desenho_e_bloqueadas_em_excel(cliente):
+    import io
+    import openpyxl
+    from sqlalchemy import select
+    from app.db import SessionLocal
+    from app.models import DesenhoAutodoc, Obra, Peca
+    cliente.post("/importar", files={"arquivo": ("obra.xls", COMPLETA)})
+    cliente.post("/obras/escolher", data={"obra": [str(o.id) for o in SessionLocal().query(Obra)]})
+    db = SessionLocal()
+    p = db.scalar(select(Peca).where(Peca.fabricada.is_(False)))
+    db.add(DesenhoAutodoc(projeto="P", obra_id=p.obra_id, codigo=f"X-{p.peca}-R01.pdf", extensao="pdf", revisao="01",
+                          pecas=[p.peca], status="Bloqueado Parcialmente", hash="h"))
+    db.commit()
+    h = cliente.get("/pecas?ad=parcial").text
+    assert p.peca in h
+    r = cliente.get("/pecas/excel?ad=pendencia")
+    assert r.status_code == 200 and "sem_desenho_e_bloqueadas" in r.headers["content-disposition"]
+    ws = openpyxl.load_workbook(io.BytesIO(r.content)).active
+    cab = [c.value for c in ws[5]]
+    assert cab[7] == "Situação no Autodoc" and cab[11] == "Comentário"
+    sits = {ws.cell(k, 8).value for k in range(6, ws.max_row + 1) if ws.cell(k, 2).value}
+    assert "Bloqueado parcialmente" in sits and sits <= {"Sem desenho", "Bloqueado", "Bloqueado parcialmente"}

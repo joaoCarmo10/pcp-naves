@@ -13,13 +13,17 @@
   <label for="status">Status<select id="status" name="status" onchange="this.form.submit()">
     {% for v, n in [('a_realizar', 'A realizar'), ('realizado', 'Realizado'), ('todos', 'Todos')] %}
     <option value="{{ v }}" {{ 'selected' if v == f.status }}>{{ n }}</option>{% endfor %}</select></label>
+  <label for="ad">Autodoc<select id="ad" name="ad" onchange="this.form.submit()">
+    {% for v, n in [('', 'Todos'), ('pendencia', 'Sem desenho ou bloqueadas'), ('sem', 'Sem desenho'), ('bloqueado', 'Bloqueado'), ('parcial', 'Bloqueado parcialmente'), ('aprovado', 'Aprovado')] %}
+    <option value="{{ v }}" {{ 'selected' if v == f.ad }}>{{ n }}</option>{% endfor %}</select></label>
   <label for="q">Peça<input id="q" name="q" value="{{ f.q }}" placeholder="ex.: VS1-2" size="10"></label>
   <button type="submit" class="sec">Filtrar</button>
   <span style="margin-left:auto;display:flex;gap:6px;align-items:flex-end">
+    <a class="botao-sec" href="/pecas/excel?{{ request.query_params }}" title="Lista filtrada em Excel, com colunas para comentário, responsável e prazo">Exportar Excel</a>
     <a class="botao-sec" href="/pecas/pdf?{{ request.query_params }}" target="_blank" rel="noopener">Exportar PDF</a>
     <button type="button" class="sec" onclick="window.print()">Imprimir</button></span>
 </form>
-<p class="so-imprime meta">Filtros: obra {{ f.obra or 'todas' }} · tipo {{ f.tipo or 'todos' }} · status {{ {'a_realizar':'a realizar','realizado':'realizado'}.get(f.status, 'todos') }}{{ ' · peça ' ~ f.q if f.q }}{% if base %} · Base Plannix {{ base }}{% endif %}</p>
+<p class="so-imprime meta">Filtros: obra {{ f.obra or 'todas' }} · tipo {{ f.tipo or 'todos' }} · status {{ {'a_realizar':'a realizar','realizado':'realizado'}.get(f.status, 'todos') }}{{ ' · Autodoc ' ~ f.ad if f.ad }}{{ ' · peça ' ~ f.q if f.q }}{% if base %} · Base Plannix {{ base }}{% endif %}</p>
 <style>@media print{form.filtros{display:none!important}.sub a{display:none}@page{size:A4 landscape;margin:8mm}
   table.compacta td,table.compacta th{font-size:9px}.rolagem-x{overflow:visible!important}thead{display:table-header-group}tr{break-inside:avoid}}</style>
 

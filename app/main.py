@@ -1949,6 +1949,17 @@ def pecas_pdf(request: Request, db: Session = Depends(get_db)):
                     headers={"Content-Disposition": f'inline; filename="{nome}"'})
 
 
+@app.get("/pecas/excel")
+def pecas_excel(request: Request, db: Session = Depends(get_db)):
+    """A lista de peças filtrada em Excel, com colunas para comentário, responsável e prazo."""
+    d = ptab.lista(db, request.query_params)
+    rot = {"pendencia": "sem_desenho_e_bloqueadas", "sem": "sem_desenho", "bloqueado": "bloqueadas", "parcial": "bloqueadas_parcialmente"}
+    nome = "pecas" + (f"_{rot.get(d['f']['ad'], d['f']['ad'])}" if d["f"]["ad"] else "") + (f"_{d['f']['obra']}" if d["f"]["obra"] else "") + f"_{date.today():%d-%m-%Y}.xlsx"
+    nome = re.sub(r"[^\w.\-]+", "_", unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode())
+    return Response(ptab.excel_lista(db, d, ultima_base(db)), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
 @app.get("/pecas/planilha")
 def pecas_planilha(request: Request, db: Session = Depends(get_db)):
     d = ptab.montar(db, request.query_params)
