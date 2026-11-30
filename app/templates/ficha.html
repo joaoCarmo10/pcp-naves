@@ -119,6 +119,8 @@
   <div>PCP</div><div>Almoxarifado</div><div>Encarregado</div><div>Qualidade</div>
 </div>
 {% if pode %}<p class="nao-imprime" style="margin-top:12px"><button type="submit">Salvar ficha</button></p>{% endif %}
+{% if f and f.alteracoes %}<details class="nao-imprime fi-hist" style="margin-top:10px"><summary>Histórico desta ficha ({{ f.alteracoes|length }})</summary>
+<ul>{% for a in f.alteracoes|reverse %}<li>{{ a.quando }} · {{ a.quem }} · {{ a.campo }}{% if a.de is not none or a.para is not none %}: {{ a.de|qtd if a.de is not none else '-' }} → {{ a.para|qtd if a.para is not none else '-' }}{% endif %}</li>{% endfor %}</ul></details>{% endif %}
 </form>
 
 <script>addEventListener('load', () => { const a = location.hash && document.getElementById(location.hash.slice(1)); if (a) a.scrollIntoView({block: 'center'}); });</script>
