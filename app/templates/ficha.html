@@ -121,6 +121,7 @@
 {% if pode %}<p class="nao-imprime" style="margin-top:12px"><button type="submit">Salvar ficha</button></p>{% endif %}
 </form>
 
+<script>addEventListener('load', () => { const a = location.hash && document.getElementById(location.hash.slice(1)); if (a) a.scrollIntoView({block: 'center'}); });</script>
 <style>
 .ficha{background:#fff;border:1px solid var(--linha);border-radius:10px;padding:18px 22px;max-width:1000px}
 .fi-cab{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;border-bottom:2px solid var(--azul);padding-bottom:8px}
