@@ -1,5 +1,6 @@
 """Ficha de fabricação da peça: dados do Plannix/Autodoc, programação, itens e embutidos (complementos do cadastro
 de produtos do Plannix, editáveis pelo PCP), acabamento, consolo e feedback de tempos e dificuldade."""
+import hashlib
 import io
 import re
 from datetime import date, datetime
@@ -375,7 +376,11 @@ def _num(v):
         return None
 
 
-def salvar(db: Session, codigo: str, form, quem: str, pode_qtd: bool) -> FichaFab:
+def ancora(nome: str) -> str:
+    return "it-" + hashlib.md5(nome.encode("utf-8")).hexdigest()[:10]
+
+
+def salvar(db: Session, codigo: str, form, quem: str, pode_qtd: bool, pode_incluir: bool = False) -> FichaFab:
     """Grava o formulário. A quantidade "usar" só muda para PCP/administrador; toda mudança de quantidade fica no
     histórico com o valor anterior."""
     f = db.get(FichaFab, codigo) or FichaFab(codigo=codigo, dados={}, alteracoes=[])
@@ -395,12 +400,14 @@ def salvar(db: Session, codigo: str, form, quem: str, pode_qtd: bool) -> FichaFa
     t0 = db.get(FichaFab, chave_tipo(p)) if p else None
     for k, v in {**((t0.dados or {}).get("extras", {}) if t0 else {}), **d.get("extras", {})}.items():
         base.setdefault(k, v.get("qtd"))
+    extras_atuais = set(((t0.dados or {}).get("extras", {}) if t0 else {})) | set(d.get("extras", {}))
+    incluido = None
     for chave in form.getlist("item"):
         x = dict(itens.get(chave, {}))
         x["local"] = (form.get(f"local::{chave}") or "").strip()[:80]
         st = (form.get(f"status::{chave}") or "").strip()
         x["status"] = st if st in STATUS_ITEM else ""
-        if pode_qtd:
+        if pode_qtd or (pode_incluir and chave in extras_atuais):   # item a mais: quem incluiu também acerta a quantidade
             novo = _num(form.get(f"usar::{chave}"))
             efetivo = x.get("usar") if x.get("usar") is not None else base.get(chave)
             if novo != efetivo:   # só o que o PCP mudou de fato; o resto continua seguindo o Plannix
@@ -408,7 +415,7 @@ def salvar(db: Session, codigo: str, form, quem: str, pode_qtd: bool) -> FichaFa
                 x["usar"] = novo
         itens[chave] = x
     nova = (form.get("novo_item") or "").strip()[:60]
-    if nova and pode_qtd and p:
+    if nova and (pode_qtd or pode_incluir) and p:
         fam = form.get("novo_familia") or "Outros"
         ex = {"familia": fam if fam in [f for f, _ in FAMILIAS] + ["Outros"] else "Outros", "qtd": _num(form.get("novo_qtd")),
               "onde": (form.get("novo_onde") or "").strip()[:80], "quem": quem, "quando": agora}
@@ -422,8 +429,9 @@ def salvar(db: Session, codigo: str, form, quem: str, pode_qtd: bool) -> FichaFa
         else:
             d["extras"] = {**d.get("extras", {}), nova: ex}
         alt.append({"quando": agora, "quem": quem, "campo": f"incluído: {nova}", "de": None, "para": ex["qtd"]})
+        incluido = (nova, ex["familia"], "todas" if form.get("novo_escopo") == "todas" else "unidade")
     rem = form.get("remover") or ""
-    if rem and pode_qtd and p and "::" in rem:
+    if rem and (pode_qtd or pode_incluir) and p and "::" in rem:
         escopo, chave = rem.split("::", 1)
         if escopo == "todas" and (t := db.get(FichaFab, chave_tipo(p))):
             td = dict(t.dados or {})
@@ -442,4 +450,5 @@ def salvar(db: Session, codigo: str, form, quem: str, pode_qtd: bool) -> FichaFa
     d["fb"] = fb
     f.dados, f.alteracoes, f.atualizado_em, f.atualizado_por = d, alt[-200:], datetime.now(), quem
     db.commit()
+    f.incluido_agora = incluido
     return f

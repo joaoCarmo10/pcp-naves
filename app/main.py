@@ -79,6 +79,8 @@ def conferencia_alerta() -> str:
 
 
 tpl.env.globals["conferencia_alerta"] = conferencia_alerta
+from .ficha import ancora as _ancora_item   # noqa: E402
+tpl.env.globals["ancora"] = _ancora_item
 
 
 def sync_parado() -> str:
@@ -1954,18 +1956,25 @@ def _ficha_ctx(request: Request, db: Session, codigo: str, msg: str = "") -> HTM
 @app.get("/ficha/{codigo}", response_class=HTMLResponse)
 def ficha_ver(request: Request, codigo: str, db: Session = Depends(get_db)):
     """Ficha de fabricação da unidade (formulário para PCP e fábrica; imprime em A4)."""
-    return _ficha_ctx(request, db, codigo)
+    return _ficha_ctx(request, db, codigo, (request.query_params.get("msg") or "")[:200])
 
 
-@app.post("/ficha/{codigo}", response_class=HTMLResponse)
+@app.post("/ficha/{codigo}")
 async def ficha_salvar(request: Request, codigo: str, db: Session = Depends(get_db)):
+    """Grava e volta para a ficha (GET), já no item incluído, se houver: recarregar a página não grava de novo."""
     from . import ficha as fch
     if not db.scalar(select(Peca).where(Peca.codigo == codigo)):
         _404()
     u = request.state.usuario
     pode_qtd = u is None or u.admin or u.perfil in ("PCP", "Administrador")
-    fch.salvar(db, codigo, await request.form(), (u.nome if u else "PCP"), pode_qtd)
-    return _ficha_ctx(request, db, codigo, "Ficha salva.")
+    f = fch.salvar(db, codigo, await request.form(), (u.nome if u else "PCP"), pode_qtd, pode_incluir=True)
+    msg, ancora = "Ficha salva.", ""
+    inc = getattr(f, "incluido_agora", None)
+    if inc:
+        esc = "todas as unidades" if inc[2] == "todas" else "só esta unidade"
+        msg = f"Incluído: {inc[0]} em {inc[1]} ({esc})."
+        ancora = "#" + fch.ancora(inc[0])
+    return RedirectResponse(f"/ficha/{quote(codigo)}?msg={quote(msg)}{ancora}", status_code=303)
 
 
 @app.get("/pecas/pdf")

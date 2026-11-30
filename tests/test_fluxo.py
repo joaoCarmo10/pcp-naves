@@ -1122,7 +1122,10 @@ def test_ficha_de_fabricacao(cliente):
     outra = SessionLocal().scalar(select(Peca).where(Peca.peca == p.peca, Peca.codigo != p.codigo, Peca.obra_id == p.obra_id))
     cliente.post(f"/ficha/{p.codigo}", data={"novo_familia": "Inserto", "novo_item": "Inserto içamento 2,5 t", "novo_qtd": "4", "novo_escopo": "unidade"})
     cliente.post(f"/ficha/{p.codigo}", data={"novo_familia": "Chumbador", "novo_item": "Chumbador CH9", "novo_qtd": "2", "novo_escopo": "todas"})
-    cliente.post(f"/ficha/{p.codigo}", data={"novo_familia": "Luva", "novo_item": "Luva 16 mm", "novo_onde": "consolo C1", "novo_qtd": "2", "novo_escopo": "unidade"})
+    r = cliente.post(f"/ficha/{p.codigo}", data={"novo_familia": "Luva", "novo_item": "Luva 16 mm", "novo_onde": "consolo C1", "novo_qtd": "2", "novo_escopo": "unidade"}, follow_redirects=False)
+    assert r.status_code == 303 and "#it-" in r.headers["location"] and "msg=" in r.headers["location"]
+    hr = cliente.get(r.headers["location"].split("#")[0]).text
+    assert "Incluído: Luva 16 mm em Luva (só esta unidade)." in hr
     h = cliente.get(f"/ficha/{p.codigo}").text
     assert "Onde: consolo C1" in h and "Itens a mais para produzir" in h and 'name="status::' not in h
     assert "Inserto içamento 2,5 t" in h and 'name="usar::Inserto içamento 2,5 t" value="4"' in h and "incluído · todas" in h
