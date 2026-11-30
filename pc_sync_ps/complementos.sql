@@ -7,7 +7,7 @@
 --   PJTIPOCOMPLEMENTO  família do complemento (consolo, neoprene, inserto...)
 --   PPECAS             acabamento, concreto (fck de saque) e observação da peça
 -- {SIGLAS} é trocado pelo script pela lista das obras ativas no app.
--- Versão 1 (30/11). Conferir com o relatório de complementos do Plannix: complementos.bat.
+-- Versão 2 (30/11): também quantas listas, quantidade mínima/máxima por lista e unidades da peça. Conferir com o relatório de complementos do Plannix: complementos.bat.
 SET NOCOUNT ON;
 SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
 
@@ -18,11 +18,19 @@ WITH obras AS (
 ),
 lc AS (             -- quantidade de cada complemento por peça de projeto
     SELECT l.CODPECA, l.CODCOMPLEMENTO,
-           SUM(ISNULL(l.QUANTIDADE, 0)) AS QTD, SUM(ISNULL(l.PESO, 0)) AS PESO, COUNT(*) AS LINHAS
+           SUM(ISNULL(l.QUANTIDADE, 0)) AS QTD, SUM(ISNULL(l.PESO, 0)) AS PESO, COUNT(*) AS LINHAS,
+           COUNT(DISTINCT l.CODLISTA) AS LISTAS, MIN(ISNULL(l.QUANTIDADE, 0)) AS QMIN, MAX(ISNULL(l.QUANTIDADE, 0)) AS QMAX
     FROM PJLISTACOMPLPECA l
     JOIN obras ob ON ob.CODOBRA = l.CODOBRA
     GROUP BY l.CODPECA, l.CODCOMPLEMENTO
     HAVING SUM(ISNULL(l.QUANTIDADE, 0)) <> 0
+),
+un AS (             -- unidades ativas de cada peça de projeto (para saber se a lista é por unidade ou do tipo todo)
+    SELECT r.CODPECA, COUNT(*) AS UNIDADES
+    FROM PJREGPROJETO r
+    JOIN obras ob ON ob.CODOBRA = r.CODOBRA
+    WHERE ISNULL(r.STATUS, '') <> 'D'
+    GROUP BY r.CODPECA
 )
 SELECT
     rp.CODIGOCONTROLE                    AS [Código],
@@ -40,6 +48,10 @@ SELECT
     c.DIMENSAOC                          AS [Dim C],
     lc.PESO                              AS [Peso (kg)],
     lc.LINHAS                            AS [Linhas],
+    lc.LISTAS                            AS [Listas],
+    lc.QMIN                              AS [Qtd mín],
+    lc.QMAX                              AS [Qtd máx],
+    un.UNIDADES                          AS [Unidades],
     ac.NOME                              AS [Acabamento],
     cc.NOME                              AS [Concreto],
     cc.SAQUEFCK                          AS [fck Saque],
@@ -49,6 +61,7 @@ FROM PJREGPROJETO rp
 JOIN obras ob                ON ob.CODOBRA = rp.CODOBRA
 JOIN PPECAS pp               ON pp.CODPECA = rp.CODPECA
 LEFT JOIN lc                 ON lc.CODPECA = pp.CODPECA
+LEFT JOIN un                 ON un.CODPECA = pp.CODPECA
 LEFT JOIN PJCOMPLEMENTOPECA c ON c.CODCOMPLEMENTO = lc.CODCOMPLEMENTO
 LEFT JOIN PJTIPOCOMPLEMENTO tc ON tc.CODTIPO = c.CODTIPO
 LEFT JOIN GUNIDADETIPO ut    ON ut.CODIGO = COALESCE(c.CODUNIDADETIPO, c.CODTIPOUNIDADE)

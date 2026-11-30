@@ -138,7 +138,10 @@ def importar_banco(db: Session, conteudo: bytes) -> dict:
         x["det"][nome] = {k: v for k, v in {
             "tipo": str(r.get("Tipo", "")).strip(), "un": str(r.get("Unidade", "")).strip(),
             "det": str(r.get("Detalhe", "")).strip(), "mat": str(r.get("Material", "")).strip(),
-            "dim": " x ".join(f"{d:g}".replace(".", ",") for d in dims), "peso": _f(r.get("Peso (kg)"))}.items() if v}
+            "dim": " x ".join(f"{d:g}".replace(".", ",") for d in dims), "peso": _f(r.get("Peso (kg)")),
+            # como o Plannix guardou a quantidade: nº de linhas/listas, menor e maior quantidade por lista, unidades da peça
+            "linhas": int(_f(r.get("Linhas")) or 0), "listas": int(_f(r.get("Listas")) or 0),
+            "qmin": _f(r.get("Qtd mín")), "qmax": _f(r.get("Qtd máx")), "unid": int(_f(r.get("Unidades")) or 0)}.items() if v}
     atuais = {c.codigo: c for c in db.scalars(select(ComplementoPeca).where(ComplementoPeca.codigo.in_(list(g) or [""])))}
     agora = datetime.now()
     for cod, x in g.items():
@@ -197,15 +200,17 @@ def resumo_tipos(db: Session) -> list[dict]:
     prod = {c: pr for c, pr, _, _ in linhas_p}
     n_un = Counter((o, pc) for _, _, o, pc in linhas_p)
     un_de = {c: n_un[(o, pc)] for c, _, o, pc in linhas_p}
-    diag = defaultdict(lambda: [0, 0, Counter()])   # tipo -> [qtd = nº de unidades, peças com mais de 1 unidade, qtds]
+    diag = defaultdict(lambda: [0, 0, Counter(), Counter()])   # tipo -> [qtd = nº de unidades, peças com mais de 1 unidade, qtds]
     pecas, itens, produtos, ex = Counter(), defaultdict(Counter), defaultdict(Counter), {}
     for c in db.scalars(select(ComplementoPeca).where(ComplementoPeca.origem == "banco")):
         vistos = set()
         for nome, det in (c.detalhes or {}).items():
             t = ((det or {}).get("tipo") or "(sem tipo)").strip()
             itens[t][nome] += 1
-            q, nu = (c.itens or {}).get(nome), un_de.get(c.codigo, 0)
+            q, nu = (c.itens or {}).get(nome), (det or {}).get("unid") or un_de.get(c.codigo, 0)
             diag[t][2][q] += 1
+            if (det or {}).get("listas"):
+                diag[t][3][(det["listas"] == nu, det.get("qmin") == det.get("qmax"), det["listas"] > 1)] += 1
             if nu > 1:
                 diag[t][1] += 1
                 diag[t][0] += q == nu
@@ -217,7 +222,8 @@ def resumo_tipos(db: Session) -> list[dict]:
     return [{"tipo": t, "familia": familia_do_item("", {"tipo": t}) if t != "(sem tipo)" else "", "pecas": n,
              "n_itens": len(itens[t]), "itens": itens[t].most_common(12), "produtos": produtos[t].most_common(5),
              "ex": ex.get((t, itens[t].most_common(1)[0][0])),
-             "diag": f"qtd=unidades {diag[t][0]}/{diag[t][1]}; qtds {dict(diag[t][2].most_common(6))}"}
+             "diag": f"qtd=unidades {diag[t][0]}/{diag[t][1]}; qtds {dict(diag[t][2].most_common(6))}; "
+                     f"listas=unid,min=max,listas>1 {dict(diag[t][3])}"}
             for t, n in pecas.most_common()]
 
 
