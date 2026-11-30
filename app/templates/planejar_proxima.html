@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block titulo %}Próxima semana | PCP Naves{% endblock %}
+{% block corpo %}
+<p><a href="/planejar">← Planejar</a></p>
+{% if msg %}<div class="aviso">{{ msg }}</div>{% endif %}
+{% if not v %}<h1>Próxima semana</h1><p>Sem plano principal para projetar.</p>{% else %}
+<div class="px-cab">
+  <div>
+    <h1 style="margin-bottom:2px">Próxima semana · {{ v.inicio.strftime('%d/%m') }} a {{ v.fim.strftime('%d/%m') }}</h1>
+    <p class="sub" style="margin:0">Quadro virtual sobre o plano "{{ rel.base }}", recalculado agora ({{ rel.gerado }}) com o que já foi fabricado. A semana atual não muda.
+      {% if v.fim not in sab_ok %}Sábado {{ v.fim.strftime('%d/%m') }} não trabalhado.{% endif %}</p>
+  </div>
+  <div class="px-bt">
+    <a class="botao-sec" href="/planejar/proxima/excel">Baixar Excel</a>
+    {% if pode %}<form method="post" action="/planejar/proxima/usar" onsubmit="return confirm('Substituir o plano principal de {{ v.inicio.strftime('%d/%m') }} a {{ v.fim.strftime('%d/%m') }} por este quadro?')"><button>Usar este quadro no plano</button></form>{% endif %}
+  </div>
+</div>
+<div class="px-tags">
+  <span class="px-t atr">{{ rel.atrasadas }} atrasada(s) da semana atual entraram na frente</span>
+  <span class="px-t emp">{{ rel.empurradas }} empurrada(s) para outro dia</span>
+  <span class="px-t aut">{{ rel.auto }} completada(s) pelo app</span>
+  <span class="px-t nc">{{ rel.nao_coube|length }} não couberam</span>
+</div>
+<table class="tabela" style="max-width:980px;margin-bottom:10px"><thead><tr><th>Nave</th>{% for d in dias %}<th>{{ DIAS[d.weekday()] }} {{ d.strftime('%d/%m') }}</th>{% endfor %}<th>Semana</th></tr></thead>
+<tbody>{% for n in resumo.naves %}{% set t = resumo.tot[n] %}<tr><td><b>{{ n }}</b></td>{% for d in dias %}{% set x = resumo.por.get((n, d)) %}<td class="num">{% if x %}{{ x.pecas }} pç{% if x.m %} · {{ x.m|num(0) }} m{% endif %}{% else %}-{% endif %}</td>{% endfor %}
+<td class="num"><b>{{ t.pecas }} pç</b>{% if t.m %} · {{ t.m|num(0) }} m{% endif %}{% if t.vol %} · {{ t.vol|num(1) }} m³{% endif %}</td></tr>{% endfor %}</tbody></table>
+
+{% for nv in q.naves %}
+<h2 style="margin:12px 0 4px">{{ nv.nome }}</h2>
+<div class="px-grade"><table class="px-q"><thead><tr><th class="px-f">Fôrma</th>{% for d in dias %}<th>{{ DIAS[d.weekday()] }} {{ d.strftime('%d/%m') }}</th>{% endfor %}</tr></thead><tbody>
+{% for l in nv.linhas %}<tr><th class="px-f">{{ l.f.nome if l.f else 'sem fôrma' }}{% if l.f %}<small>{{ l.f.secao or '' }}</small>{% endif %}</th>
+  {% for c in l.cels %}<td class="{{ 'px-par' if c.parada or (l.f and not c.cap) }}">
+    {% for g in c.g %}{% set o = g.obs or '' %}<div class="px-c{{ ' atr' if o.startswith('Atrasada') }}{{ ' emp' if o.startswith('Empurrada') }}{{ ' aut' if o.startswith('Autopreenchido') }}" title="{{ g.obra }} · {{ g.peca }} · {{ g.secao }}{{ (' · ' ~ g.comp|num(2) ~ ' m') if g.comp }}{{ ' · ' ~ o if o }}">{{ g.obra.split('|')[0].strip() }} <b>{{ g.peca }}</b>{% if g.qtd > 1 %} ×{{ g.qtd }}{% endif %}</div>{% endfor %}
+    {% if l.f and c.cap %}<div class="px-uso">{{ c.uso|num(0 if l.un == 'pç' else 1) }}/{{ c.cap|num(0) }} {{ l.un }}</div>{% endif %}
+  </td>{% endfor %}</tr>{% endfor %}
+</tbody></table></div>
+{% endfor %}
+
+{% if rel.nao_coube %}<h2>Não couberam na semana ({{ rel.nao_coube|length }})</h2>
+<table class="tabela" style="max-width:760px"><thead><tr><th>Obra</th><th>Peça</th><th>Fôrma</th><th>Era</th><th></th></tr></thead>
+<tbody>{% for x in rel.nao_coube %}<tr><td>{{ x.obra }}</td><td><b>{{ x.peca }}</b></td><td>{{ x.forma }}</td><td>{{ x.de }}</td><td>{{ 'atrasada' if x.atrasada }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% endif %}
+
+<h2 style="margin-top:18px">E-mail de sábado (12:00)</h2>
+<p class="meta">Sai pelo Outlook do notebook da fábrica com este quadro no corpo e a planilha em anexo, uma vez por semana. Se o notebook estiver desligado no sábado, sai quando ele voltar, até domingo.</p>
+{% if pode %}<form method="post" action="/planejar/proxima/email" class="px-mail">
+  <label><span>Para (separe por vírgula)</span><textarea name="para" rows="2">{{ c.para|join(', ') }}</textarea></label>
+  <label><span>Teste vai para</span><input name="teste_para" value="{{ c.teste_para }}" placeholder="seu e-mail"></label>
+  <div><button name="acao" value="salvar">Salvar</button>
+    <button name="acao" value="teste" class="sec">Enviar teste</button>
+    {% if c.pedido_teste %}<span class="meta">Teste aguardando o notebook.</span> <button name="acao" value="cancelar" class="sec">Cancelar teste</button>{% endif %}</div>
+</form>{% endif %}
+{% if c.envios %}<table class="tabela" style="max-width:900px;margin-top:8px"><thead><tr><th>Quando</th><th>Semana</th><th>Para</th><th>Resultado</th></tr></thead>
+<tbody>{% for e in c.envios|reverse %}<tr><td>{{ e.quando }}</td><td>{{ e.semana }}{{ ' (teste)' if e.teste }}</td><td>{{ e.para|join(', ') }}</td><td>{% if e.ok %}enviado{% else %}<b style="color:#c62828">falhou</b>: {{ e.erro }}{% endif %}</td></tr>{% endfor %}</tbody></table>{% endif %}
+<style>
+.px-cab{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}.px-bt{display:flex;gap:8px;align-items:center}.px-bt form{margin:0}
+.px-tags{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.px-t{padding:2px 8px;border-radius:12px;font-size:12px;background:#eef1f5}
+.px-t.atr,.px-c.atr{background:#fdecea;color:#8a1c0b}.px-t.emp,.px-c.emp{background:#fff3cd;color:#7a5600}.px-t.aut,.px-c.aut{background:#efe7fb;color:#5b2a9a}.px-t.nc{background:#f3f4f6}
+.px-grade{overflow:auto;border:1px solid var(--linha);border-radius:8px;background:#fff}
+.px-q{border-collapse:collapse;width:100%;font-size:12px}.px-q th,.px-q td{border:1px solid #e3e7ee;padding:3px 4px;vertical-align:top;min-width:120px}
+.px-q thead th{background:#f4f6f9;position:sticky;top:0}.px-f{text-align:left;min-width:140px!important;background:#fafbfc}.px-f small{display:block;color:#778;font-weight:400}
+.px-c{margin:1px 0;padding:1px 5px;border-radius:4px;background:#eef2f8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.px-uso{font-size:10px;color:#889;text-align:right}.px-par{background:repeating-linear-gradient(45deg,#fafafa,#fafafa 6px,#f0f0f0 6px,#f0f0f0 12px)}
+.px-mail{display:grid;grid-template-columns:2fr 1fr;gap:8px;max-width:900px;align-items:end}.px-mail label{display:flex;flex-direction:column;margin:0}.px-mail>div{grid-column:1/-1;display:flex;gap:8px;align-items:center}
+</style>
+{% endblock %}

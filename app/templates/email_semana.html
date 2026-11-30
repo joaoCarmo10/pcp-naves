@@ -1,0 +1,28 @@
+<div style="font-family:Segoe UI,Arial,sans-serif;font-size:13px;color:#1d2433">
+{% if teste %}<p style="background:#fff3cd;border:1px solid #e0b000;padding:6px 10px;margin:0 0 10px"><b>E-mail de teste.</b> O de verdade sai no sábado às 12:00 para a lista do app.</p>{% endif %}
+<p style="margin:0 0 4px">Bom dia,</p>
+<p style="margin:0 0 10px">segue o planejamento da produção da semana <b>{{ v.inicio.strftime('%d/%m') }} a {{ v.fim.strftime('%d/%m') }}</b>, atualizado com o que foi fabricado até {{ rel.gerado }}. A planilha completa vai em anexo.</p>
+<table cellpadding="4" cellspacing="0" style="border-collapse:collapse;margin:0 0 10px;font-size:12px">
+  <tr style="background:#eef1f5"><th align="left" style="border:1px solid #d5dbe3">Nave</th>{% for d in dias %}<th style="border:1px solid #d5dbe3">{{ DIAS[d.weekday()] }} {{ d.strftime('%d/%m') }}</th>{% endfor %}<th style="border:1px solid #d5dbe3">Semana</th></tr>
+  {% for n in resumo.naves %}{% set t = resumo.tot[n] %}<tr><td style="border:1px solid #d5dbe3"><b>{{ n }}</b></td>
+    {% for d in dias %}{% set x = resumo.por.get((n, d)) %}<td align="center" style="border:1px solid #d5dbe3">{% if x %}{{ x.pecas }} pç{% if x.m %} · {{ x.m|num(0) }} m{% endif %}{% else %}-{% endif %}</td>{% endfor %}
+    <td align="center" style="border:1px solid #d5dbe3"><b>{{ t.pecas }} pç</b>{% if t.m %} · {{ t.m|num(0) }} m{% endif %}{% if t.vol %} · {{ t.vol|num(1) }} m³{% endif %}</td></tr>{% endfor %}
+</table>
+<p style="margin:0 0 10px">
+  {% if rel.atrasadas %}<span style="background:#fdecea;color:#8a1c0b;padding:1px 6px">{{ rel.atrasadas }} peça(s) atrasada(s) da semana passada entraram na frente</span> &nbsp;{% endif %}
+  {% if rel.empurradas %}<span style="background:#fff3cd;color:#7a5600;padding:1px 6px">{{ rel.empurradas }} empurrada(s) para dia seguinte</span> &nbsp;{% endif %}
+  {% if rel.auto %}<span style="background:#efe7fb;color:#5b2a9a;padding:1px 6px">{{ rel.auto }} completada(s) pelo app</span>{% endif %}
+</p>
+{% for nv in q.naves %}{% set linhas = nv.linhas|selectattr('f')|list %}{% set com = [] %}{% for l in nv.linhas %}{% for c in l.cels %}{% if c.g %}{% set _ = com.append(1) %}{% endif %}{% endfor %}{% endfor %}
+{% if com %}<h3 style="margin:14px 0 4px;font-size:14px;color:#1f4e8c">{{ nv.nome }}</h3>
+<table cellpadding="3" cellspacing="0" style="border-collapse:collapse;font-size:11px;width:100%">
+  <tr style="background:#eef1f5"><th align="left" style="border:1px solid #d5dbe3;width:120px">Fôrma</th>{% for d in dias %}<th style="border:1px solid #d5dbe3">{{ DIAS[d.weekday()] }} {{ d.strftime('%d/%m') }}</th>{% endfor %}</tr>
+  {% for l in nv.linhas %}{% if l.cels|selectattr('g')|list %}<tr>
+    <td valign="top" style="border:1px solid #d5dbe3"><b>{{ l.f.nome if l.f else 'sem fôrma' }}</b></td>
+    {% for c in l.cels %}<td valign="top" style="border:1px solid #d5dbe3">{% for g in c.g %}{% set o = g.obs or '' %}<div style="margin:1px 0;padding:1px 4px;{% if o.startswith('Atrasada') %}background:#fdecea;color:#8a1c0b{% elif o.startswith('Empurrada') %}background:#fff3cd;color:#7a5600{% elif o.startswith('Autopreenchido') %}background:#efe7fb;color:#5b2a9a{% else %}background:#f4f6f9{% endif %}">{{ g.obra.split('|')[0].strip() }} <b>{{ g.peca }}</b>{% if g.qtd > 1 %} ×{{ g.qtd }}{% endif %}{% if o.startswith('Atrasada') %} ({{ o|lower }}){% endif %}</div>{% endfor %}{% if c.parada %}<i>parada</i>{% endif %}</td>{% endfor %}
+  </tr>{% endif %}{% endfor %}
+</table>{% endif %}{% endfor %}
+{% if rel.nao_coube %}<h3 style="margin:14px 0 4px;font-size:14px;color:#8a1c0b">Não couberam nesta semana ({{ rel.nao_coube|length }})</h3>
+<p style="margin:0">{% for x in rel.nao_coube %}{{ x.obra.split('|')[0].strip() }} {{ x.peca }} ({{ x.forma }}, era {{ x.de }}){{ '; ' if not loop.last else '.' }}{% endfor %}</p>{% endif %}
+<p style="margin:14px 0 0;color:#667;font-size:11px">Legenda: vermelho = atrasada da semana passada; amarelo = empurrada; roxo = completada pelo app. Gerado automaticamente pelo PCP Naves sobre o plano "{{ rel.base }}".</p>
+</div>

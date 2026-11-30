@@ -664,6 +664,33 @@ function Descobrir($cfg, [string]$procurar) {
     Log ("Mapa do banco salvo em plannix_esquema.txt ({0} tabelas, {1} consultas candidatas). Só nomes de tabelas e colunas, nenhum dado de peça. Mande esse arquivo." -f $tab.Rows.Count, $rel.Count)
 }
 
+# ------------------------------------------------------------ e-mail do planejamento (Outlook deste computador)
+function Rodada-Email($cfg, $e, [bool]$testar = $false) {
+    $r = App $cfg "/api/email/pendente"
+    if (-not $r.enviar) { return }
+    if ($testar) { Log ("E-mail: haveria envio para " + (@($r.para) -join ", ") + " (modo teste: nada enviado)."); return }
+    $ok = $true; $erro = ""
+    try {
+        $ol = $null
+        try { $ol = [Runtime.InteropServices.Marshal]::GetActiveObject("Outlook.Application") } catch { $ol = New-Object -ComObject Outlook.Application }
+        $m = $ol.CreateItem(0)
+        $m.To = (@($r.para) -join "; ")
+        $m.Subject = $r.assunto
+        $m.HTMLBody = $r.html
+        if ($r.anexo) {
+            $arq = Join-Path $env:TEMP $r.anexo_nome
+            [IO.File]::WriteAllBytes($arq, [Convert]::FromBase64String($r.anexo))
+            [void]$m.Attachments.Add($arq)
+        }
+        $m.Send()
+        try { $ol.Session.SendAndReceive($false) } catch { }
+        Start-Sleep -Seconds 20                                   # dá tempo de sair da Caixa de Saída
+        Log ("E-mail: enviado pelo Outlook para " + (@($r.para) -join ", ") + " (" + $r.assunto + ").")
+    } catch { $ok = $false; $erro = $_.Exception.Message; Log ("E-mail: ERRO " + $erro) }
+    $corpo = $UTF8.GetBytes((@{ id = $r.id; ok = $ok; erro = $erro } | ConvertTo-Json -Compress))
+    [void](App $cfg "/api/email/enviado" $corpo "application/json")
+}
+
 # ------------------------------------------------------------ comandos
 function No-Horario($cfg) {
     $h = (Get-Date).Hour
@@ -677,7 +704,7 @@ function Rodar($cfg, [bool]$forcar) {
     [IO.File]::WriteAllText($TRAVA, [string]$PID)
     $e = Ler-Estado; $erro = 0
     try {
-        foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Complementos", ${function:Rodada-Complementos}), @("Pranchas", ${function:Rodada-Pranchas}))) {
+        foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Complementos", ${function:Rodada-Complementos}), @("Pranchas", ${function:Rodada-Pranchas}), @("Email", ${function:Rodada-Email}))) {
             try { & $p[1] $cfg $e $false } catch { Log ($p[0] + ": ERRO " + $_.Exception.Message); $erro = 1 }
         }
         Gravar-Estado $e
@@ -695,7 +722,7 @@ try {
         "testar" {
             Log ("App: " + (V $cfg "app" "url"))
             try { $s = App $cfg "/api/autodoc/obras"; Log ("App OK. Obras ativas: " + (@($s.siglas) -join ", ")) } catch { Log ("App: ERRO " + $_.Exception.Message); exit 1 }
-            foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Complementos", ${function:Rodada-Complementos}), @("Pranchas", ${function:Rodada-Pranchas}))) {
+            foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Complementos", ${function:Rodada-Complementos}), @("Pranchas", ${function:Rodada-Pranchas}), @("Email", ${function:Rodada-Email}))) {
                 try { & $p[1] $cfg @{} $true } catch { Log ($p[0] + ": ERRO " + $_.Exception.Message) }
             }
         }

@@ -129,7 +129,7 @@ async def contato_do_pc(request: Request, call_next):
     """Toda chamada aceita do PC da fábrica (Plannix, Autodoc, pranchas) conta como contato, mesmo quando os dados não
     mudaram. Guarda também a hora do relógio do notebook (cabeçalho X-PC-Hora), quando o script manda."""
     resp = await call_next(request)
-    if request.url.path.startswith(("/api/plannix", "/api/autodoc", "/api/complementos")) and resp.status_code < 400:
+    if request.url.path.startswith(("/api/plannix", "/api/autodoc", "/api/complementos", "/api/email")) and resp.status_code < 400:
         try:
             with SessionLocal() as db:
                 _cfg_grava(db, "pc_contato", datetime.now(plannix.BAHIA).replace(tzinfo=None).isoformat(timespec="seconds"))
@@ -151,7 +151,7 @@ async def exige_login(request: Request, call_next):
     request.state.usuario = None
     request.state.niveis = {m: 2 for m in acesso.MODULOS}
     request.state.nivel_pagina = 2
-    if not SENHA or caminho.startswith(("/static", "/login", "/saude", "/armador/", "/api/plannix", "/api/autodoc", "/api/complementos")):
+    if not SENHA or caminho.startswith(("/static", "/login", "/saude", "/armador/", "/api/plannix", "/api/autodoc", "/api/complementos", "/api/email")):
         return await call_next(request)
     quer_json = "application/json" in request.headers.get("content-type", "") or request.headers.get("accept", "").startswith("application/json")
     with SessionLocal() as db:
@@ -562,6 +562,52 @@ async def complementos_automatico(request: Request, db: Session = Depends(get_db
     _cfg_grava(db, "complementos_banco", json.dumps({"quando": datetime.now(plannix.BAHIA).strftime("%d/%m/%Y %H:%M"), **r}))
     db.commit()
     return {"ok": True, **r}
+
+
+def _token_pc_ok(request: Request, db: Session) -> bool:
+    tok = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+    guardado = _cfg(db, "sync_token")
+    return bool(tok and guardado and hmac.compare_digest(hashlib.sha256(tok.encode()).hexdigest(), guardado))
+
+
+@app.get("/api/email/pendente")
+def email_pendente(request: Request, db: Session = Depends(get_db)):
+    """O notebook pergunta, a cada rodada e no sábado às 12:00, se há e-mail do planejamento para mandar pelo Outlook."""
+    from . import semana as sm
+    if not _token_pc_ok(request, db):
+        return JSONResponse({"ok": False, "erro": "Token inválido. Gere um novo em Importar dados."}, status_code=401)
+    p = sm.pendente(db)
+    if not p:
+        return {"ok": True, "enviar": False}
+    m = sm.montar_email(db, tpl.env, p["teste"])
+    c = sm.config(db)
+    c["aguardando"] = {"id": sm.novo_id(), **p, "assunto": m["assunto"]}
+    sm.gravar_config(db, c)
+    return {"ok": True, "enviar": True, "id": c["aguardando"]["id"], "para": p["para"], **m}
+
+
+@app.post("/api/email/enviado")
+async def email_enviado(request: Request, db: Session = Depends(get_db)):
+    import gzip
+    from . import semana as sm
+    if not _token_pc_ok(request, db):
+        return JSONResponse({"ok": False, "erro": "Token inválido."}, status_code=401)
+    corpo = await request.body()
+    if request.headers.get("content-encoding", "") == "gzip":
+        corpo = gzip.decompress(corpo)
+    j = json.loads(corpo or b"{}")
+    c = sm.config(db)
+    ag = c.get("aguardando") or {}
+    if j.get("id") != ag.get("id"):
+        return JSONResponse({"ok": False, "erro": "Envio desconhecido."}, status_code=400)
+    c["envios"] = (c["envios"] + [{"quando": datetime.now(plannix.BAHIA).strftime("%d/%m/%Y %H:%M"), "semana": ag.get("semana"),
+                                   "teste": ag.get("teste"), "para": ag.get("para"), "assunto": ag.get("assunto"),
+                                   "ok": bool(j.get("ok")), "erro": str(j.get("erro") or "")[:300]}])[-30:]
+    if ag.get("teste") and j.get("ok"):
+        c["pedido_teste"] = False
+    c.pop("aguardando", None)
+    sm.gravar_config(db, c)
+    return {"ok": True}
 
 
 @app.post("/api/plannix")
@@ -976,7 +1022,8 @@ def _rev(db: Session, rev: int | None) -> RevisaoProg | None:
 
 
 def _revisoes(db: Session):
-    return db.scalars(select(RevisaoProg).order_by(RevisaoProg.criada_em.desc(), RevisaoProg.id.desc())).all()
+    return db.scalars(select(RevisaoProg).where(RevisaoProg.nome != "VIRTUAL · Próxima semana")
+                      .order_by(RevisaoProg.criada_em.desc(), RevisaoProg.id.desc())).all()
 
 
 def _data(s: str | None) -> date | None:
@@ -1406,6 +1453,54 @@ def planejar_quadro(request: Request, rev: int | None, de: str | None, ate: str 
         "r": r, "revs": _revisoes(db), "de": d0, "ate": d1, "dias": dias, "q": q, "falt": falt, "hoje": hoje, "ac": ac, "reorg": pl.tem_reorg(r.id) if r else False, "sab_ok": pl.sabados_trabalhados(db),
         "obras": sorted({g["obra"] for g in falt}), "produtos": sorted({g["produto"] for g in falt}),
         "DIAS": ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"], "base": ultima_base(db)})
+
+
+@app.get("/planejar/proxima", response_class=HTMLResponse)
+def planejar_proxima(request: Request, msg: str = "", db: Session = Depends(get_db)):
+    """Quadro virtual da próxima semana: recalculado a cada abertura a partir do plano principal e do que já foi feito."""
+    from . import semana as sm
+    v = sm.gerar(db)
+    c = sm.config(db)
+    if not v:
+        return tpl.TemplateResponse(request, "planejar_proxima.html", {"v": None, "c": c, "msg": msg, "base": ultima_base(db)})
+    dias = pl.dias_periodo(v.inicio, v.fim)
+    return tpl.TemplateResponse(request, "planejar_proxima.html", {
+        "v": v, "rel": v.relatorio or {}, "dias": dias, "q": pl.quadro(db, v, dias), "resumo": sm.resumo_semana(db, v, dias),
+        "c": c, "msg": msg[:200], "pode": request.state.nivel_pagina >= 2, "sab_ok": pl.sabados_trabalhados(db),
+        "DIAS": ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"], "base": ultima_base(db)})
+
+
+@app.get("/planejar/proxima/excel")
+def planejar_proxima_excel(db: Session = Depends(get_db)):
+    from . import planilha_prog
+    from . import semana as sm
+    v = sm.gerar(db) or _404()
+    return Response(planilha_prog.gerar(db, v, v.inicio), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="Programacao_Producao_{v.inicio:%d-%m}_a_{v.fim:%d-%m}.xlsx"'})
+
+
+@app.post("/planejar/proxima/usar")
+def planejar_proxima_usar(db: Session = Depends(get_db)):
+    from . import semana as sm
+    sm.gerar(db)
+    n = sm.usar(db)
+    return RedirectResponse(f"/planejar/proxima?msg={quote(f'{n} peça(s) da próxima semana passaram para o plano principal.')}", status_code=303)
+
+
+@app.post("/planejar/proxima/email")
+def planejar_proxima_email(para: str = Form(""), teste_para: str = Form(""), acao: str = Form("salvar"), db: Session = Depends(get_db)):
+    from . import semana as sm
+    c = sm.config(db)
+    c["para"], c["teste_para"] = sm.enderecos(para), ", ".join(sm.enderecos(teste_para))
+    msg = f"Destinatários salvos: {len(c['para'])}."
+    if acao == "teste":
+        c["pedido_teste"] = True
+        msg = "Teste pedido: sai pelo Outlook do notebook na próxima rodada (ou rode o rodar_agora.bat no notebook)."
+    elif acao == "cancelar":
+        c["pedido_teste"] = False
+        msg = "Teste cancelado."
+    sm.gravar_config(db, c)
+    return RedirectResponse(f"/planejar/proxima?msg={quote(msg)}", status_code=303)
 
 
 @app.post("/planejar/setup")

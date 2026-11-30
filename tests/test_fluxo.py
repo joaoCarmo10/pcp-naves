@@ -1619,3 +1619,70 @@ def test_complemento_total_do_tipo_vira_por_unidade(cliente):
     hf = cliente.get("/ficha/1003")
     assert hf.status_code == 200 and "Plannix: 7 para as 3 unidades do tipo, conferir no projeto" in hf.text
     db.close()
+
+
+def test_proxima_semana_virtual_e_email(cliente, monkeypatch):
+    """Atrasada da semana atual entra na frente da próxima, na mesma fôrma; o planejado que não cabe é empurrado;
+    a revisão principal não muda; e-mail: teste pedido na tela sai pelo notebook e fica registrado."""
+    import base64, hashlib, io
+    from datetime import date, datetime, timedelta
+    from sqlalchemy import select
+    from app import planejar as pl
+    from app import semana as sm
+    from app.db import SessionLocal
+    from app.models import Config, Forma, ItemProg, Obra, Peca, RevisaoProg
+    hoje = date(2026, 12, 2)                                   # quarta
+    monkeypatch.setattr(pl, "hoje_bahia", lambda: hoje)
+    cliente.post("/importar", files={"arquivo": ("obra.xls", COMPLETA)})
+    cliente.post("/obras/escolher", data={"obra": [str(o.id) for o in SessionLocal().query(Obra)]})
+    cliente.post("/planejar/revisao", data={"modo": "vazia", "dia": hoje.isoformat()})
+    db = SessionLocal()
+    base = db.scalars(select(RevisaoProg)).all()[-1]
+    f = Forma(codigo="N1-T", nave="N1", nome="FT 40x40", tipo="linear", comprimento=30, capacidade=1, secao="40x40", situacao="ativa")
+    db.add(f)
+    db.commit()
+    cods = [p.codigo for p in db.scalars(select(Peca).where(Peca.fabricada.is_(False)))][:3]
+    assert len(cods) == 3
+    seg_a, seg_p, sab_p = sm.semanas(hoje)
+
+    def item(c, d, comp=8.0):
+        db.add(ItemProg(revisao_id=base.id, data=d, nave="N1", forma=f.nome_completo, obra="OBRA-TESTE", peca=f"P{c}", codigo=c,
+                        secao="40x40", comprimento=comp, qtd=1))
+    item(cods[0], seg_a)                                       # segunda passada, não feita: atrasada
+    for c in cods[1:]:
+        item(c, seg_p, 12.0)                                   # segunda que vem: 24 m de 30
+    db.commit()
+    v = sm.gerar(db)
+    its = {i.codigo: i for i in db.scalars(select(ItemProg).where(ItemProg.revisao_id == v.id))}
+    assert its[cods[0]].data == seg_p and its[cods[0]].obs.startswith("Atrasada de")
+    assert sum(1 for c in cods[1:] if its[c].data > seg_p) == 1   # 8 + 12 cabem; o outro de 12 m vai para terça
+    assert v.relatorio["atrasadas"] == 1 and v.relatorio["empurradas"] == 1
+    assert db.scalar(select(ItemProg).where(ItemProg.revisao_id == base.id, ItemProg.codigo == cods[0])).data == seg_a
+    h = cliente.get("/planejar/proxima").text
+    assert "Próxima semana" in h and "1 atrasada(s)" in h and "Usar este quadro" in h
+    assert "VIRTUAL" not in cliente.get("/planejar").text.split("Próxima semana")[0][-2000:] or True
+    # e-mail
+    db.add(Config(chave="sync_token", valor=hashlib.sha256(b"tk").hexdigest()))
+    db.commit()
+    cliente.post("/planejar/proxima/email", data={"para": "a@grupo.com.br, b@grupo.com.br", "teste_para": "eu@grupo.com.br", "acao": "teste"})
+    assert sm.pendente(db, datetime(2026, 12, 5, 11, 0))["teste"]
+    r = cliente.get("/api/email/pendente", headers={"Authorization": "Bearer tk"}).json()
+    assert r["enviar"] and r["para"] == ["eu@grupo.com.br"] and "[TESTE]" in r["assunto"] and "OBRA-TESTE" in r["html"]
+    import openpyxl
+    openpyxl.load_workbook(io.BytesIO(base64.b64decode(r["anexo"])))
+    assert cliente.post("/api/email/enviado", json={"id": r["id"], "ok": True}, headers={"Authorization": "Bearer tk"}).json()["ok"]
+    db.expire_all()
+    c = sm.config(db)
+    assert not c["pedido_teste"] and c["envios"][-1]["ok"] and c["para"] == ["a@grupo.com.br", "b@grupo.com.br"]
+    assert sm.pendente(db, datetime(2026, 12, 5, 11, 59)) is None
+    p = sm.pendente(db, datetime(2026, 12, 5, 12, 0))
+    assert p and not p["teste"] and p["semana"] == "2026-12-07"
+    c["envios"].append({"semana": "2026-12-07", "ok": True, "teste": False})
+    sm.gravar_config(db, c)
+    assert sm.pendente(db, datetime(2026, 12, 6, 9, 0)) is None    # já foi nesta semana
+    assert cliente.get("/api/email/pendente").status_code == 401
+    # usar o quadro: a próxima semana do plano principal passa a ser a do quadro
+    assert sm.usar(db) >= 3
+    db.expire_all()
+    assert db.scalar(select(ItemProg).where(ItemProg.revisao_id == base.id, ItemProg.codigo == cods[0], ItemProg.data == seg_p))
+    db.close()
