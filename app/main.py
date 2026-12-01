@@ -312,7 +312,7 @@ def importar_form(request: Request, db: Session = Depends(get_db)):
     return tpl.TemplateResponse(request, "importar.html", {"imps": imps, "msg": request.query_params.get("msg"), "erro": request.query_params.get("erro"),
                                                            "sync": _sync_status(db), "admin": (u is None) or u.admin, "ad": _autodoc_status(db), "conf": _conf_auto(db),
         "compl": json.loads(_cfg(db, "complementos_banco") or "null"), "compl_tipos": fch.resumo_tipos(db),
-        "aco_b": json.loads(_cfg(db, "aco_banco") or "null"),
+        "aco_b": json.loads(_cfg(db, "aco_banco") or "null"), "aco_erro": json.loads(_cfg(db, "aco_erro") or "null"),
                                                            "base": ultima_base(db)})
 
 
@@ -577,8 +577,15 @@ async def aco_automatico(request: Request, db: Session = Depends(get_db)):
         conteudo = gzip.decompress(conteudo)
     try:
         r = ac.importar(db, conteudo)
-    except ValueError as e:
-        return JSONResponse({"ok": False, "erro": str(e)[:300]}, status_code=400)
+    except Exception as e:                       # o erro fica visível em Importar dados (o notebook só vê "500")
+        import traceback
+        db.rollback()
+        det = "".join(traceback.format_exception_only(type(e), e)).strip()[:500]
+        _cfg_grava(db, "aco_erro", json.dumps({"quando": datetime.now(plannix.BAHIA).strftime("%d/%m/%Y %H:%M"), "erro": det,
+                                               "onde": traceback.format_exc()[-1500:]}, ensure_ascii=False))
+        db.commit()
+        return JSONResponse({"ok": False, "erro": det}, status_code=400 if isinstance(e, ValueError) else 500)
+    _cfg_grava(db, "aco_erro", "")
     _cfg_grava(db, "aco_banco", json.dumps({"quando": datetime.now(plannix.BAHIA).strftime("%d/%m/%Y %H:%M"), **r}, ensure_ascii=False))
     db.commit()
     return {"ok": True, **{k: v for k, v in r.items() if k != "bitolas"}}
