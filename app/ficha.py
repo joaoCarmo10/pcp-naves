@@ -295,19 +295,16 @@ def resumo_tipos(db: Session) -> list[dict]:
             for t, n in pecas.most_common()]
 
 
-def montar(db: Session, codigo: str) -> dict | None:
-    p = db.scalar(select(Peca).where(Peca.codigo == codigo))
-    if not p:
-        return None
-    f = db.get(FichaFab, codigo)
-    d = dict(f.dados) if f else {}
-    c = cad.de_peca(cad.indice(db), p)
-    ad = autodoc.de(autodoc.indice(db), p.obra_id, p.peca)
-    it = _prog(db, codigo)
-    comp = db.get(ComplementoPeca, codigo)
+def grupos_da_peca(db: Session, p: Peca, c, d: dict | None = None, comp=None) -> list:
+    """Materiais de uma unidade, como na ficha: complementos do Plannix (por unidade), itens a mais, ajustes do PCP e
+    a armação. Cada item: chave, nome, un, desc, plannix, usar, efetivo (o que vale), incluido."""
+    if d is None:
+        f = db.get(FichaFab, p.codigo)
+        d = dict(f.dados) if f else {}
+    if comp is None:
+        comp = db.get(ComplementoPeca, p.codigo)
     plannix = dict(comp.itens) if comp else {}
     dets = dict(comp.detalhes or {}) if comp else {}
-    dados_px = dict(comp.dados or {}) if comp else {}
     salvo = d.get("itens", {})
     if plannix:   # o que foi salvo com o nome do relatório continua valendo quando o item passa a vir do banco
         por_norma = {nome_item(k).upper(): k for k in plannix}
@@ -345,7 +342,23 @@ def montar(db: Session, codigo: str) -> dict | None:
             x["efetivo"] = x["usar"] if x["usar"] is not None else x["plannix"]
         un = sum(x["efetivo"] or 0 for x in its) if fm != "Armação" else None
         grupos_l.append((fm, its, un))
-    nao_leva = [] if any(dets.values()) else [fm for fm, _ in FAMILIAS if fm not in grupos]
+    return grupos_l
+
+
+def montar(db: Session, codigo: str) -> dict | None:
+    p = db.scalar(select(Peca).where(Peca.codigo == codigo))
+    if not p:
+        return None
+    f = db.get(FichaFab, codigo)
+    d = dict(f.dados) if f else {}
+    c = cad.de_peca(cad.indice(db), p)
+    ad = autodoc.de(autodoc.indice(db), p.obra_id, p.peca)
+    it = _prog(db, codigo)
+    comp = db.get(ComplementoPeca, codigo)
+    dets = dict(comp.detalhes or {}) if comp else {}
+    dados_px = dict(comp.dados or {}) if comp else {}
+    grupos_l = grupos_da_peca(db, p, c, d, comp)
+    nao_leva = [] if any(dets.values()) else [fm for fm, _ in FAMILIAS if fm not in {g[0] for g in grupos_l}]
     n_itens = sum(len(its) for _, its, _ in grupos_l)
     unidades = list(db.scalars(select(Peca).where(Peca.obra_id == p.obra_id, Peca.peca == p.peca).order_by(Peca.codigo)))
     prot = "Não"

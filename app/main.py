@@ -1455,6 +1455,48 @@ def planejar_quadro(request: Request, rev: int | None, de: str | None, ate: str 
         "DIAS": ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"], "base": ultima_base(db)})
 
 
+def _materiais_args(db: Session, de: str, ate: str, base: str):
+    from . import semana as sm
+    hoje = pl.hoje_bahia()
+    d0 = _data(de) or hoje
+    d1 = _data(ate) or (d0 + timedelta(days=13))
+    if base == "virtual":
+        v = sm.gerar(db)
+        if v and not de:
+            d0, d1 = v.inicio, v.fim
+        rev = v
+    else:
+        rev = pg.revisao_atual(db)
+    return rev, min(d0, d1), max(d0, d1)
+
+
+@app.get("/planejar/materiais", response_class=HTMLResponse)
+def planejar_materiais(request: Request, de: str = "", ate: str = "", base: str = "principal", db: Session = Depends(get_db)):
+    """Programação de materiais: necessidade bruta das peças programadas (a fazer) no período, pela ficha de cada peça."""
+    from . import materiais as mt
+    rev, d0, d1 = _materiais_args(db, de, ate, base)
+    r = mt.calcular(db, rev, d0, d1) if rev else None
+    fams = []
+    if r:
+        for m in r["materiais"]:
+            if not fams or fams[-1][0] != m["familia"]:
+                fams.append((m["familia"], []))
+            fams[-1][1].append(m)
+    return tpl.TemplateResponse(request, "planejar_materiais.html", {
+        "r": r, "fams": fams, "rev": rev, "de": d0, "ate": d1, "base": base, "SEM": ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]})
+
+
+@app.get("/planejar/materiais/excel")
+def planejar_materiais_excel(de: str = "", ate: str = "", base: str = "principal", db: Session = Depends(get_db)):
+    from . import materiais as mt
+    rev, d0, d1 = _materiais_args(db, de, ate, base)
+    rev or _404()
+    r = mt.calcular(db, rev, d0, d1)
+    titulo = f"Programação de materiais · {d0:%d/%m} a {d1:%d/%m} · {'quadro da próxima semana' if base == 'virtual' else rev.nome}"
+    return Response(mt.excel(r, titulo), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="Materiais_{d0:%d-%m}_a_{d1:%d-%m}.xlsx"'})
+
+
 @app.get("/planejar/proxima", response_class=HTMLResponse)
 def planejar_proxima(request: Request, msg: str = "", db: Session = Depends(get_db)):
     """Quadro virtual da próxima semana: recalculado a cada abertura a partir do plano principal e do que já foi feito."""

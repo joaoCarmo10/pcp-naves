@@ -23,6 +23,7 @@
     <button type="button" id="b-reorg" title="Recoloca as peças a fazer do período (de hoje em diante) na fôrma que faz mais sentido: fôrma da própria seção, junta a mesma seção, enche a fôrma. Mantém o dia quando dá. Tem desfazer.">Reorganizar fôrmas</button>
     {% if reorg %}<button type="button" class="sec" id="b-desreorg" title="Volta as peças para o dia e a fôrma de antes da última reorganização">Desfazer reorganização</button>{% endif %}
     <button type="button" class="sec" id="b-desf" title="Tira os itens do último autopreenchimento; o que foi arrastado à mão fica">Desfazer autopreenchimento</button>
+    <a class="botao-sec" href="/planejar/materiais?de={{ de.isoformat() }}&ate={{ ate.isoformat() }}" title="Quanto de cada material (luva, neoprene, consolo, aço, concreto...) as peças programadas no período precisam">Materiais</a>
     <a class="botao-sec" href="/planejar/proxima" title="Quadro virtual da semana que vem: atrasadas da semana atual na frente, recalculado com o que foi fabricado; e-mail de sábado">Próxima semana</a>
     <a class="botao-sec" href="/planejar/exportar?rev={{ r.id }}&de={{ de.isoformat() }}&ate={{ ate.isoformat() }}">Exportar planilha</a>
     <button type="button" class="sec" onclick="window.print()">Imprimir</button>

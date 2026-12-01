@@ -1688,3 +1688,43 @@ def test_proxima_semana_virtual_e_email(cliente, monkeypatch):
     db.expire_all()
     assert db.scalar(select(ItemProg).where(ItemProg.revisao_id == base.id, ItemProg.codigo == cods[0], ItemProg.data == seg_p))
     db.close()
+
+
+def test_materiais_do_periodo(cliente):
+    """Soma por material das peças programadas a fazer: complemento por unidade x unidades, item a mais, aço e concreto;
+    quantidade a conferir vai para pendências; peça fabricada fica fora."""
+    import io
+    from datetime import timedelta
+    from sqlalchemy import select
+    from app import materiais as mt
+    from app import planejar as pl
+    from app.db import SessionLocal
+    from app.models import ComplementoPeca, FichaFab, ItemProg, Obra, Peca, RevisaoProg
+    cliente.post("/importar", files={"arquivo": ("obra.xls", COMPLETA)})
+    cliente.post("/obras/escolher", data={"obra": [str(o.id) for o in SessionLocal().query(Obra)]})
+    cliente.post("/planejar/revisao", data={"modo": "vazia", "dia": pl.hoje_bahia().isoformat()})
+    db = SessionLocal()
+    rev = db.scalars(select(RevisaoProg)).all()[-1]
+    ps = list(db.scalars(select(Peca).where(Peca.fabricada.is_(False))))[:2]
+    feita = db.scalar(select(Peca).where(Peca.fabricada.is_(True)))
+    d = pl.hoje_bahia() + timedelta(days=1)
+    for k, p in enumerate(ps + [feita]):
+        db.add(ItemProg(revisao_id=rev.id, data=d + timedelta(days=k), nave="N1", forma="F", obra="OB", peca=p.peca, codigo=p.codigo, qtd=1))
+        p.peso_aco_frouxo, p.volume = 100.0, 1.5
+        db.add(ComplementoPeca(codigo=p.codigo, sigla="9", peca=p.peca, origem="banco", dados={"concreto": "C40"},
+                               itens={"NP3": 2, "LA": None} if k == 0 else {"NP3": 3},
+                               detalhes={"NP3": {"tipo": "Neoprene", "un": "und"}, "LA": {"tipo": "LA", "un": "und", "conferir": True, "total_tipo": 7, "unid": 3}}))
+    db.add(FichaFab(codigo=ps[1].codigo, dados={"extras": {"Luva 16 mm": {"familia": "Luva", "qtd": 4, "onde": "consolo C1"}}}, alteracoes=[]))
+    db.commit()
+    r = mt.calcular(db, rev, d, d + timedelta(days=5))
+    m = {x["nome"]: x for x in r["materiais"]}
+    assert m["NP3"]["total"] == 5 and m["Luva 16 mm"]["total"] == 4 and m["Aço frouxo (armadura)"]["total"] == 200
+    assert m["Concreto C40"]["total"] == 3.0 and r["pecas"] == 2 and r["feitas"] == 1
+    assert len(r["pend"]) == 1 and r["pend"][0]["item"] == "LA"
+    h = cliente.get(f"/planejar/materiais?de={d.isoformat()}&ate={(d + timedelta(days=5)).isoformat()}").text
+    assert "Materiais para produzir" in h and "NP3" in h and "A conferir (1)" in h
+    x = cliente.get(f"/planejar/materiais/excel?de={d.isoformat()}&ate={(d + timedelta(days=5)).isoformat()}")
+    import openpyxl
+    wb = openpyxl.load_workbook(io.BytesIO(x.content))
+    assert wb.sheetnames == ["Resumo", "Detalhe por peça", "Pendências"]
+    db.close()
