@@ -273,7 +273,7 @@ class Config(Base):
     """Valores soltos do sistema (ex.: hash do token da sincronização do Plannix, último contato)."""
     __tablename__ = "config"
     chave: Mapped[str] = mapped_column(String(60), primary_key=True)
-    valor: Mapped[str] = mapped_column(String(500), default="")
+    valor: Mapped[str] = mapped_column(Text, default="")      # era VARCHAR(500): resumo do aço e e-mail passam disso
 
 
 class DesenhoAutodoc(Base):

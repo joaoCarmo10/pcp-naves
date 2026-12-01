@@ -47,6 +47,11 @@ def migrar():
     """Ajustes de esquema que o create_all não faz (colunas novas em tabelas existentes)."""
     from sqlalchemy import inspect, text
     insp = inspect(engine)
+    if engine.dialect.name == "postgresql" and "config" in insp.get_table_names():
+        tipo = next((str(c["type"]) for c in insp.get_columns("config") if c["name"] == "valor"), "")
+        if tipo.upper().startswith("VARCHAR"):          # resumo do aço, e-mail da semana: mais de 500 caracteres
+            with engine.begin() as cx:
+                cx.execute(text("ALTER TABLE config ALTER COLUMN valor TYPE TEXT"))
     if "pecas" in insp.get_table_names() and "data_baixa" not in {c["name"] for c in insp.get_columns("pecas")}:
         with engine.begin() as cx:
             cx.execute(text("ALTER TABLE pecas ADD COLUMN data_baixa DATE"))

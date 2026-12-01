@@ -1767,3 +1767,10 @@ def test_aco_por_bitola(cliente):
     assert "CA-50 Ø10,0: 40,0 kg" in cliente.get(f"/ficha/{p.codigo}").text
     assert "Aço por bitola:" in cliente.get("/importar").text
     db.close()
+
+
+def test_config_aceita_texto_longo():
+    """No Postgres, VARCHAR(500) derrubava a gravação do resumo do aço e do e-mail da semana (SQLite não acusa)."""
+    from sqlalchemy import Text
+    from app.models import Config
+    assert isinstance(Config.__table__.c.valor.type, Text)
