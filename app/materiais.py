@@ -31,6 +31,7 @@ def calcular(db: Session, rev: RevisaoProg, de: date, ate: date) -> dict:
     dias = sorted({i.data for i in itens})
     vistos: set = set()
     unidades = 0
+    repetidas: list = []
 
     def soma(chave, fam, nome, un, desc, q, i, p):
         m = mat.setdefault(chave, {"familia": fam, "nome": nome, "un": un, "desc": desc, "total": 0.0,
@@ -53,6 +54,7 @@ def calcular(db: Session, rev: RevisaoProg, de: date, ate: date) -> dict:
             feitas += 1
             continue
         if i.codigo in vistos:            # a mesma unidade em dois dias do plano conta uma vez (a primeira)
+            repetidas.append(f"{i.peca} {i.data:%d/%m}")
             continue
         vistos.add(i.codigo)
         n = i.qtd or 1                     # linha agrupada (ex.: PP5 ×2) leva o código de uma unidade: mesma ficha para todas
@@ -88,7 +90,7 @@ def calcular(db: Session, rev: RevisaoProg, de: date, ate: date) -> dict:
     lista = sorted(mat.values(), key=lambda m: (ordem_fam.index(m["familia"]) if m["familia"] in ordem_fam else 50,
                                                 m["familia"], fch.chave_nat(m["nome"])))
     return {"materiais": lista, "dias": dias, "pend": pend, "sem_cod": sem_cod, "sem_compl": len(sem_compl),
-            "pecas": unidades, "feitas": feitas}
+            "pecas": unidades, "feitas": feitas, "repetidas": repetidas, "linhas": len(itens)}
 
 
 def excel(r: dict, titulo: str) -> bytes:

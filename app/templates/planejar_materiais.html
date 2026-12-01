@@ -13,10 +13,11 @@
 </form>
 {% if not r %}<p>Sem plano para calcular.</p>{% else %}
 <div class="mt-tags">
-  <span>{{ r.pecas }} peça(s) a fazer no período</span>
+  <span>{{ r.pecas }} peça(s) a fazer no período ({{ r.linhas }} linhas no plano)</span>
   {% if r.feitas %}<span>{{ r.feitas }} já fabricada(s), fora da conta</span>{% endif %}
   {% if r.sem_compl %}<span class="av">{{ r.sem_compl }} sem complementos no Plannix (só aço e concreto)</span>{% endif %}
   {% if r.pend %}<span class="av">{{ r.pend|length }} item(ns) a conferir, sem número</span>{% endif %}
+  {% if r.repetidas %}<span class="av" title="{{ r.repetidas|join(', ') }}">{{ r.repetidas|length }} unidade(s) programada(s) em mais de um dia: contadas uma vez</span>{% endif %}
   {% if r.sem_cod %}<span class="av">{{ r.sem_cod }} linha(s) do plano sem código de peça</span>{% endif %}
 </div>
 <div class="mt-grade"><table class="tabela mt-t">
