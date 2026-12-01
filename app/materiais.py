@@ -13,6 +13,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import aco as ac
 from . import cadastro as cad
 from . import ficha as fch
 from .models import ComplementoPeca, FichaFab, ItemProg, Peca, RevisaoProg
@@ -26,6 +27,8 @@ def calcular(db: Session, rev: RevisaoProg, de: date, ate: date) -> dict:
     comps = {c.codigo: c for c in db.scalars(select(ComplementoPeca).where(ComplementoPeca.codigo.in_(cods or [""])))}
     fichas = {f.codigo: f for f in db.scalars(select(FichaFab))}
     idx = cad.indice(db)
+    acos = ac.por_bitola(db, cods)
+    sem_bitola = 0
     mat: dict = {}
     pend, sem_cod, sem_compl, feitas = [], 0, set(), 0
     dias = sorted({i.data for i in itens})
@@ -75,12 +78,26 @@ def calcular(db: Session, rev: RevisaoProg, de: date, ate: date) -> dict:
                 if not q:
                     continue
                 if fam == "Armação":
-                    soma("Aço frouxo (armadura)", "Aço", "Aço frouxo (armadura)", "kg", "peso do Plannix", q * n, i, p)
+                    frouxo = [a for a in acos.get(i.codigo, []) if not a["prot"] and a["kg"]]
+                    if frouxo and x["usar"] is None:      # por bitola, do cadastro de armação (peça + complementos)
+                        for a in frouxo:
+                            r = ac.rotulo(a)
+                            soma(f"Aço::{r}", "Aço", r, "kg", "armação da peça" if a["origem"] == "peca" else "armação dos complementos",
+                                 a["kg"] * n, i, p)
+                    else:
+                        sem_bitola += 1
+                        soma("Aço frouxo (armadura)", "Aço", "Aço frouxo sem bitola", "kg",
+                             "peso total do Plannix (sem lista de armação no banco ou ajustado na ficha)", q * n, i, p)
                 else:
                     soma(f"{fam}::{fch.nome_item(x['nome']).upper()}::{x.get('un') or 'un'}", fam, x["nome"],
                          x.get("un") or "un", x.get("desc", ""), q * n, i, p)
         vol = p.volume or p.vol_projeto or 0
-        if p.taxa_aco_prot and vol:
+        prot = [a for a in acos.get(i.codigo, []) if a["prot"] and a["kg"]]
+        if prot:
+            for a in prot:
+                r = ac.rotulo(a)
+                soma(f"Aço::{r}", "Aço", r, "kg", "cordoalha/fio da peça", a["kg"] * n, i, p)
+        elif p.taxa_aco_prot and vol:
             soma("Aço protendido (cordoalha)", "Aço", "Aço protendido (cordoalha)", "kg",
                  f"taxa do Plannix x volume{(' · ' + p.modelo_protensao) if p.modelo_protensao else ''}", p.taxa_aco_prot * vol * n, i, p)
         if vol:
@@ -90,7 +107,7 @@ def calcular(db: Session, rev: RevisaoProg, de: date, ate: date) -> dict:
     lista = sorted(mat.values(), key=lambda m: (ordem_fam.index(m["familia"]) if m["familia"] in ordem_fam else 50,
                                                 m["familia"], fch.chave_nat(m["nome"])))
     return {"materiais": lista, "dias": dias, "pend": pend, "sem_cod": sem_cod, "sem_compl": len(sem_compl),
-            "pecas": unidades, "feitas": feitas, "repetidas": repetidas, "linhas": len(itens)}
+            "pecas": unidades, "feitas": feitas, "sem_bitola": sem_bitola, "com_bitola": bool(acos), "repetidas": repetidas, "linhas": len(itens)}
 
 
 def excel(r: dict, titulo: str) -> bytes:

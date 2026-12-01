@@ -526,6 +526,19 @@ function Rodada-Complementos($cfg, $e, [bool]$testar = $false) {
     $ult["hash"] = $h; $ult["enviado"] = (Get-Date).ToString("yyyy-MM-ddTHH:mm"); $e["complementos"] = $ult
 }
 
+function Rodada-Aco($cfg, $e, [bool]$testar = $false) {
+    if ((V $cfg "plannix" "modo" "desligado").ToLower() -ne "sql") { return }
+    if (-not (Test-Path (Join-Path $AQUI "aco.sql"))) { return }
+    $r = Plannix-Sql-Ler $cfg "aco.sql"
+    if ($testar) { Log ("Aço por bitola (banco) OK: {0} linhas." -f $r.linhas); return }
+    $h = Sha256Hex $r.corpo
+    $ult = $e["aco"]; if (-not $ult) { $ult = @{} }
+    if ($ult["hash"] -eq $h) { Log "Aço por bitola: sem mudança, nada enviado."; $e["aco"] = $ult; return }
+    $x = App $cfg "/api/aco" $r.corpo "text/tab-separated-values; charset=latin-1"
+    Log ("Aço por bitola: enviado, {0} peças; confere com o peso da peça em {1}, diferente em {2}." -f $x.pecas, $x.conf_ok, $x.conf_dif)
+    $ult["hash"] = $h; $ult["enviado"] = (Get-Date).ToString("yyyy-MM-ddTHH:mm"); $e["aco"] = $ult
+}
+
 function Soma-Norm([string]$a, [string]$b) {
     $ci = [Globalization.CultureInfo]::InvariantCulture
     return Norm (([decimal]::Parse($a, $ci) + [decimal]::Parse($b, $ci)).ToString($ci))
@@ -704,7 +717,7 @@ function Rodar($cfg, [bool]$forcar) {
     [IO.File]::WriteAllText($TRAVA, [string]$PID)
     $e = Ler-Estado; $erro = 0
     try {
-        foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Complementos", ${function:Rodada-Complementos}), @("Pranchas", ${function:Rodada-Pranchas}), @("Email", ${function:Rodada-Email}))) {
+        foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Complementos", ${function:Rodada-Complementos}), @("Pranchas", ${function:Rodada-Pranchas}), @("Aco", ${function:Rodada-Aco}), @("Email", ${function:Rodada-Email}))) {
             try { & $p[1] $cfg $e $false } catch { Log ($p[0] + ": ERRO " + $_.Exception.Message); $erro = 1 }
         }
         Gravar-Estado $e
@@ -722,7 +735,7 @@ try {
         "testar" {
             Log ("App: " + (V $cfg "app" "url"))
             try { $s = App $cfg "/api/autodoc/obras"; Log ("App OK. Obras ativas: " + (@($s.siglas) -join ", ")) } catch { Log ("App: ERRO " + $_.Exception.Message); exit 1 }
-            foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Complementos", ${function:Rodada-Complementos}), @("Pranchas", ${function:Rodada-Pranchas}), @("Email", ${function:Rodada-Email}))) {
+            foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Complementos", ${function:Rodada-Complementos}), @("Pranchas", ${function:Rodada-Pranchas}), @("Aco", ${function:Rodada-Aco}), @("Email", ${function:Rodada-Email}))) {
                 try { & $p[1] $cfg @{} $true } catch { Log ($p[0] + ": ERRO " + $_.Exception.Message) }
             }
         }

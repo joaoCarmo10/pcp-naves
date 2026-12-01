@@ -340,6 +340,16 @@ class ComplementoPeca(Base):
     atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
 
+class AcoPeca(Base):
+    """Aço da peça por bitola, do cadastro de armação do Plannix (PJACOPECA + aço dos complementos), por unidade."""
+    __tablename__ = "aco_peca"
+    codigo: Mapped[str] = mapped_column(String(30), primary_key=True)
+    sigla: Mapped[str] = mapped_column(String(10), default="")
+    peca: Mapped[str] = mapped_column(String(60), default="")
+    itens: Mapped[list] = mapped_column(JSON, default=list)   # [{origem, tipo, bitola, produto, prot, kg, compr, pos}]
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
 class FichaFab(Base):
     """Ficha de fabricação (manual da peça para produção/montagem): o que o PCP e a fábrica preencheram."""
     __tablename__ = "fichas_fab"

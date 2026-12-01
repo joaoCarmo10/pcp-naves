@@ -129,7 +129,7 @@ async def contato_do_pc(request: Request, call_next):
     """Toda chamada aceita do PC da fábrica (Plannix, Autodoc, pranchas) conta como contato, mesmo quando os dados não
     mudaram. Guarda também a hora do relógio do notebook (cabeçalho X-PC-Hora), quando o script manda."""
     resp = await call_next(request)
-    if request.url.path.startswith(("/api/plannix", "/api/autodoc", "/api/complementos", "/api/email")) and resp.status_code < 400:
+    if request.url.path.startswith(("/api/plannix", "/api/autodoc", "/api/complementos", "/api/email", "/api/aco")) and resp.status_code < 400:
         try:
             with SessionLocal() as db:
                 _cfg_grava(db, "pc_contato", datetime.now(plannix.BAHIA).replace(tzinfo=None).isoformat(timespec="seconds"))
@@ -151,7 +151,7 @@ async def exige_login(request: Request, call_next):
     request.state.usuario = None
     request.state.niveis = {m: 2 for m in acesso.MODULOS}
     request.state.nivel_pagina = 2
-    if not SENHA or caminho.startswith(("/static", "/login", "/saude", "/armador/", "/api/plannix", "/api/autodoc", "/api/complementos", "/api/email")):
+    if not SENHA or caminho.startswith(("/static", "/login", "/saude", "/armador/", "/api/plannix", "/api/autodoc", "/api/complementos", "/api/email", "/api/aco")):
         return await call_next(request)
     quer_json = "application/json" in request.headers.get("content-type", "") or request.headers.get("accept", "").startswith("application/json")
     with SessionLocal() as db:
@@ -312,6 +312,7 @@ def importar_form(request: Request, db: Session = Depends(get_db)):
     return tpl.TemplateResponse(request, "importar.html", {"imps": imps, "msg": request.query_params.get("msg"), "erro": request.query_params.get("erro"),
                                                            "sync": _sync_status(db), "admin": (u is None) or u.admin, "ad": _autodoc_status(db), "conf": _conf_auto(db),
         "compl": json.loads(_cfg(db, "complementos_banco") or "null"), "compl_tipos": fch.resumo_tipos(db),
+        "aco_b": json.loads(_cfg(db, "aco_banco") or "null"),
                                                            "base": ultima_base(db)})
 
 
@@ -562,6 +563,25 @@ async def complementos_automatico(request: Request, db: Session = Depends(get_db
     _cfg_grava(db, "complementos_banco", json.dumps({"quando": datetime.now(plannix.BAHIA).strftime("%d/%m/%Y %H:%M"), **r}))
     db.commit()
     return {"ok": True, **r}
+
+
+@app.post("/api/aco")
+async def aco_automatico(request: Request, db: Session = Depends(get_db)):
+    """Aço por bitola das peças, lido do banco do Plannix pelo notebook (aco.sql). Mesmo token do Plannix."""
+    import gzip
+    from . import aco as ac
+    if not _token_pc_ok(request, db):
+        return JSONResponse({"ok": False, "erro": "Token inválido. Gere um novo em Importar dados."}, status_code=401)
+    conteudo = await request.body()
+    if request.headers.get("content-encoding", "") == "gzip":
+        conteudo = gzip.decompress(conteudo)
+    try:
+        r = ac.importar(db, conteudo)
+    except ValueError as e:
+        return JSONResponse({"ok": False, "erro": str(e)[:300]}, status_code=400)
+    _cfg_grava(db, "aco_banco", json.dumps({"quando": datetime.now(plannix.BAHIA).strftime("%d/%m/%Y %H:%M"), **r}, ensure_ascii=False))
+    db.commit()
+    return {"ok": True, **{k: v for k, v in r.items() if k != "bitolas"}}
 
 
 def _token_pc_ok(request: Request, db: Session) -> bool:

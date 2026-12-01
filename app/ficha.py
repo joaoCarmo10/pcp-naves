@@ -315,8 +315,11 @@ def grupos_da_peca(db: Session, p: Peca, c, d: dict | None = None, comp=None) ->
     grupos: dict[str, list] = {}
     aco = p.peso_aco_frouxo or (c.aco_passivo if c and c.aco_passivo else None)
     vazio = {"usar": None, "local": "", "status": "", "incluido": None}
+    from .aco import resumo_ficha
+    from .models import AcoPeca
+    ap = db.get(AcoPeca, p.codigo)
     grupos.setdefault("Armação", []).append({"chave": ARMACAO, "nome": "Armadura", "plannix": round(aco, 1) if aco else None,
-                                             "un": "kg", **vazio, **salvo.get(ARMACAO, {})})
+                                             "un": "kg", "desc": resumo_ficha(ap.itens) if ap else "", **vazio, **salvo.get(ARMACAO, {})})
     antigos = {k for k in salvo if k != ARMACAO and k not in plannix and k not in extras}   # incluídos na versão anterior
     for nome in sorted(set(plannix) | set(extras) | antigos, key=lambda k: (familia_do_item(k, dets.get(k)), chave_nat(k))):
         ex = extras.get(nome)

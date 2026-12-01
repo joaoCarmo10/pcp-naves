@@ -52,6 +52,9 @@
 <div class="sync">
   <p>{% if compl %}Lidos do banco do Plannix pelo notebook em <b>{{ compl.quando }}</b>: {{ compl.pecas }} peças, {{ compl.com_itens }} com complementos ({{ compl.itens }} itens).
      {% else %}Ainda não chegaram do banco: o notebook precisa da atualização com o <b>complementos.sql</b>. Enquanto isso, dá para importar aqui o relatório de complementos exportado do Plannix.{% endif %}</p>
+  <p style="margin:6px 0 0"><b>Aço por bitola:</b> {% if aco_b %}lido do banco em {{ aco_b.quando }}: {{ aco_b.pecas }} peças, {{ aco_b.bitolas|length }} tipos de aço ({{ aco_b.bitolas|join(', ') }}).
+    Conferência com o peso de aço da peça ({{ aco_b.modo }}): <b>{{ aco_b.conf_ok }}</b> batem{% if aco_b.conf_dif %}, <b style="color:#c62828">{{ aco_b.conf_dif }} diferentes</b> <span class="meta">(ex.: {{ aco_b.conf_ex|join('; ') }})</span>{% endif %}.
+    {% else %}ainda não chegou: o notebook precisa da atualização com o aco.sql.{% endif %}</p>
   {% if compl_tipos %}<details style="margin-top:6px"><summary>Tipos de complemento no Plannix ({{ compl_tipos|length }})</summary>
   <table class="tab" style="margin-top:6px"><thead><tr><th>Tipo no Plannix</th><th>Na ficha</th><th>Peças</th><th>Quantidade no Plannix</th><th>Em que produto</th><th>Itens mais comuns (peças)</th></tr></thead><tbody>
   {% for t in compl_tipos %}<tr data-pares="{{ t.pares }}"><td><b>{{ t.tipo }}</b></td><td>{{ t.familia }}</td><td>{{ t.pecas }}</td>

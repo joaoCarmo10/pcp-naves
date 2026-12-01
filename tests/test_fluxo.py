@@ -1718,7 +1718,7 @@ def test_materiais_do_periodo(cliente):
     db.commit()
     r = mt.calcular(db, rev, d, d + timedelta(days=5))
     m = {x["nome"]: x for x in r["materiais"]}
-    assert m["NP3"]["total"] == 5 and m["Luva 16 mm"]["total"] == 4 and m["Aço frouxo (armadura)"]["total"] == 200
+    assert m["NP3"]["total"] == 5 and m["Luva 16 mm"]["total"] == 4 and m["Aço frouxo sem bitola"]["total"] == 200
     assert m["Concreto C40"]["total"] == 3.0 and r["pecas"] == 2 and r["feitas"] == 1
     assert len(r["pend"]) == 1 and r["pend"][0]["item"] == "LA"
     h = cliente.get(f"/planejar/materiais?de={d.isoformat()}&ate={(d + timedelta(days=5)).isoformat()}").text
@@ -1727,4 +1727,41 @@ def test_materiais_do_periodo(cliente):
     import openpyxl
     wb = openpyxl.load_workbook(io.BytesIO(x.content))
     assert wb.sheetnames == ["Resumo", "Detalhe por peça", "Pendências"]
+    db.close()
+
+
+def test_aco_por_bitola(cliente):
+    """aco.sql: aço por bitola por unidade; confere com o peso de aço da peça; materiais e ficha mostram por bitola."""
+    import gzip, hashlib
+    from datetime import timedelta
+    from sqlalchemy import select
+    from app import materiais as mt
+    from app import planejar as pl
+    from app.db import SessionLocal
+    from app.models import Config, ItemProg, Obra, Peca, RevisaoProg
+    cliente.post("/importar", files={"arquivo": ("obra.xls", COMPLETA)})
+    cliente.post("/obras/escolher", data={"obra": [str(o.id) for o in SessionLocal().query(Obra)]})
+    cliente.post("/planejar/revisao", data={"modo": "vazia", "dia": pl.hoje_bahia().isoformat()})
+    db = SessionLocal()
+    db.add(Config(chave="sync_token", valor=hashlib.sha256(b"tk").hexdigest()))
+    p = db.scalar(select(Peca).where(Peca.fabricada.is_(False)))
+    p.peso_aco_frouxo = 50.0
+    rev = db.scalars(select(RevisaoProg)).all()[-1]
+    d = pl.hoje_bahia() + timedelta(days=1)
+    db.add(ItemProg(revisao_id=rev.id, data=d, nave="N1", forma="F", obra="OB", peca=p.peca, codigo=p.codigo, qtd=1))
+    db.commit()
+    cab = ["Código", "Sigla Obra", "Peça", "Origem", "Tipo aço", "Bitola", "Produto", "Protendido", "Un", "Peso (kg)", "Peso x qtd", "Comprimento", "Posições", "Peso total peça"]
+    ls = [cab, [p.codigo, "9", p.peca, "peca", "CA-50", "10.0", "CA50 10", "N", "K", "40.0", "120.0", "60", "3", "1500"],
+          [p.codigo, "9", p.peca, "peca", "CA-60", "5.0", "CA60 5", "N", "K", "10.0", "20.0", "80", "2", "1500"],
+          [p.codigo, "9", p.peca, "complemento", "CA-50", "10.0", "CA50 10", "N", "K", "4.5", "4.5", "6", "1", "1500"],
+          [p.codigo, "9", p.peca, "peca", "CP-190", "12.7", "CORD 12,7", "S", "K", "30.0", "30.0", "40", "1", "1500"]]
+    corpo = "\n".join("\t".join(x) for x in ls).encode("latin-1")
+    r = cliente.post("/api/aco", content=gzip.compress(corpo), headers={"Authorization": "Bearer tk", "Content-Encoding": "gzip",
+                                                                        "Content-Type": "text/tab-separated-values"}).json()
+    assert r["ok"] and r["pecas"] == 1 and r["conf_ok"] == 1 and r["modo"] == "peso"   # 40 + 10 = 50 kg da peça
+    res = mt.calcular(db, rev, d, d)
+    m = {x["nome"]: x["total"] for x in res["materiais"]}
+    assert m["CA-50 Ø10,0"] == 44.5 and m["CA-60 Ø5,0"] == 10 and m["CP-190 Ø12,7"] == 30 and "Aço frouxo sem bitola" not in m
+    assert "CA-50 Ø10,0: 40,0 kg" in cliente.get(f"/ficha/{p.codigo}").text
+    assert "Aço por bitola:" in cliente.get("/importar").text
     db.close()
