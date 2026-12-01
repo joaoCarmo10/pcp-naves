@@ -1726,7 +1726,9 @@ def test_materiais_do_periodo(cliente):
     x = cliente.get(f"/planejar/materiais/excel?de={d.isoformat()}&ate={(d + timedelta(days=5)).isoformat()}")
     import openpyxl
     wb = openpyxl.load_workbook(io.BytesIO(x.content))
-    assert wb.sheetnames == ["Resumo", "Detalhe por peça", "Pendências"]
+    assert wb.sheetnames == ["Resumo", "Por obra", "Detalhe por peça", "Pendências"]
+    assert list(r["por_obra"]) == ["OB"] and {x["nome"] for x in r["por_obra"]["OB"]} >= {"NP3", "Luva 16 mm"}
+    assert "mt-obra" in h and "Total por material" in h
     db.close()
 
 

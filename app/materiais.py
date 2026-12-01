@@ -38,10 +38,15 @@ def calcular(db: Session, rev: RevisaoProg, de: date, ate: date) -> dict:
 
     def soma(chave, fam, nome, un, desc, q, i, p):
         m = mat.setdefault(chave, {"familia": fam, "nome": nome, "un": un, "desc": desc, "total": 0.0,
-                                   "dia": defaultdict(float), "pecas": [], "primeiro": i.data})
+                                   "dia": defaultdict(float), "pecas": [], "primeiro": i.data, "obras": {}})
         m["total"] += q
         m["dia"][i.data] += q
         m["primeiro"] = min(m["primeiro"], i.data)
+        ob = (i.obra or "sem obra").strip()
+        o = m["obras"].setdefault(ob, {"total": 0.0, "dia": defaultdict(float), "primeiro": i.data, "n": 0})
+        o["total"] += q
+        o["dia"][i.data] += q
+        o["primeiro"] = min(o["primeiro"], i.data)
         m["pecas"].append({"data": i.data, "nave": i.nave, "forma": i.forma, "obra": i.obra, "peca": i.peca,
                            "codigo": i.codigo, "q": q})
 
@@ -106,7 +111,13 @@ def calcular(db: Session, rev: RevisaoProg, de: date, ate: date) -> dict:
     ordem_fam = ["Aço", "Concreto"] + [f for f, _ in fch.FAMILIAS] + ["Outros"]
     lista = sorted(mat.values(), key=lambda m: (ordem_fam.index(m["familia"]) if m["familia"] in ordem_fam else 50,
                                                 m["familia"], fch.chave_nat(m["nome"])))
-    return {"materiais": lista, "dias": dias, "pend": pend, "sem_cod": sem_cod, "sem_compl": len(sem_compl),
+    por_obra: dict = defaultdict(list)          # obra -> materiais (mesma ordem), com o total daquela obra
+    for m in lista:
+        for ob, o in m["obras"].items():
+            por_obra[ob].append({**{k: m[k] for k in ("familia", "nome", "un", "desc")}, "total": o["total"], "dia": o["dia"],
+                                 "primeiro": o["primeiro"], "pecas": [x for x in m["pecas"] if (x["obra"] or "sem obra").strip() == ob]})
+    obras = sorted(por_obra, key=lambda ob: min(x["primeiro"] for x in por_obra[ob]))
+    return {"por_obra": {ob: por_obra[ob] for ob in obras}, "materiais": lista, "dias": dias, "pend": pend, "sem_cod": sem_cod, "sem_compl": len(sem_compl),
             "pecas": unidades, "feitas": feitas, "sem_bitola": sem_bitola, "com_bitola": bool(acos), "repetidas": repetidas, "linhas": len(itens)}
 
 
@@ -135,6 +146,28 @@ def excel(r: dict, titulo: str) -> bytes:
     for k, w in enumerate([16, 30, 34, 6, 10, 12] + [8] * len(r["dias"]) + [12], 1):
         ws.column_dimensions[get_column_letter(k)].width = w
     ws.freeze_panes = "C5"
+    wo = wb.create_sheet("Por obra")
+    ho = ["Obra", "Família", "Material", "Descrição", "Un", "Total", "Primeiro uso"] + [d.strftime("%d/%m") for d in r["dias"]] + ["Pedido feito"]
+    for k, t in enumerate(ho, 1):
+        c = wo.cell(1, k, t)
+        c.font, c.fill, c.alignment = Font(name="Arial", bold=True, color="FFFFFF"), cab, Alignment(horizontal="center")
+    n = 2
+    for ob, ms in r["por_obra"].items():
+        c = wo.cell(n, 1, ob)
+        c.font, c.fill = Font(name="Arial", bold=True), PatternFill("solid", fgColor="EEF2F8")
+        for k in range(2, len(ho) + 1):
+            wo.cell(n, k).fill = PatternFill("solid", fgColor="EEF2F8")
+        n += 1
+        for m in ms:
+            vals = [ob, m["familia"], m["nome"], m["desc"], m["un"], round(m["total"], 2), m["primeiro"].strftime("%d/%m/%Y")]
+            vals += [round(m["dia"].get(d, 0), 2) or None for d in r["dias"]] + [""]
+            for k, v in enumerate(vals, 1):
+                wo.cell(n, k, v).font = Font(name="Arial", bold=(k == 6))
+            n += 1
+    for k, w in enumerate([28, 16, 30, 30, 6, 10, 12] + [8] * len(r["dias"]) + [12], 1):
+        wo.column_dimensions[get_column_letter(k)].width = w
+    wo.freeze_panes = "D2"
+    wo.auto_filter.ref = f"A1:{get_column_letter(len(ho))}{max(n - 1, 1)}"
     d2 = wb.create_sheet("Detalhe por peça")
     h2 = ["Data", "Nave", "Fôrma", "Obra", "Peça", "Código", "Família", "Material", "Qtd", "Un"]
     for k, t in enumerate(h2, 1):

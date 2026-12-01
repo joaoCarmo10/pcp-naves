@@ -1498,7 +1498,8 @@ def _materiais_args(db: Session, de: str, ate: str, base: str):
 
 
 @app.get("/planejar/materiais", response_class=HTMLResponse)
-def planejar_materiais(request: Request, de: str = "", ate: str = "", base: str = "principal", db: Session = Depends(get_db)):
+def planejar_materiais(request: Request, de: str = "", ate: str = "", base: str = "principal", vista: str = "obra",
+                       db: Session = Depends(get_db)):
     """Programação de materiais: necessidade bruta das peças programadas (a fazer) no período, pela ficha de cada peça."""
     from . import materiais as mt
     rev, d0, d1 = _materiais_args(db, de, ate, base)
@@ -1510,7 +1511,7 @@ def planejar_materiais(request: Request, de: str = "", ate: str = "", base: str 
                 fams.append((m["familia"], []))
             fams[-1][1].append(m)
     return tpl.TemplateResponse(request, "planejar_materiais.html", {
-        "r": r, "fams": fams, "rev": rev, "de": d0, "ate": d1, "base": base, "SEM": ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]})
+        "r": r, "fams": fams, "rev": rev, "de": d0, "ate": d1, "base": base, "vista": vista if vista in ("obra", "material") else "obra", "SEM": ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]})
 
 
 @app.get("/planejar/materiais/excel")

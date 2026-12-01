@@ -8,8 +8,9 @@
   <label><span>Base</span><select name="base"><option value="principal" {{ 'selected' if base == 'principal' }}>Plano principal</option><option value="virtual" {{ 'selected' if base == 'virtual' }}>Quadro da próxima semana</option></select></label>
   <label><span>De</span><input type="date" name="de" value="{{ de.isoformat() }}"></label>
   <label><span>Até</span><input type="date" name="ate" value="{{ ate.isoformat() }}"></label>
+  <label><span>Ver</span><select name="vista"><option value="obra" {{ 'selected' if vista == 'obra' }}>Por obra</option><option value="material" {{ 'selected' if vista == 'material' }}>Total por material</option></select></label>
   <button>Calcular</button>
-  <a class="botao-sec" href="/planejar/materiais/excel?base={{ base }}&de={{ de.isoformat() }}&ate={{ ate.isoformat() }}">Baixar Excel para compras</a>
+  <a class="botao-sec" href="/planejar/materiais/excel?base={{ base }}&de={{ de.isoformat() }}&ate={{ ate.isoformat() }}" title="Abas: Resumo (total por material), Por obra, Detalhe por peça e Pendências">Baixar Excel para compras</a>
 </form>
 {% if not r %}<p>Sem plano para calcular.</p>{% else %}
 <div class="mt-tags">
@@ -21,16 +22,25 @@
   {% if r.repetidas %}<span class="av" title="{{ r.repetidas|join(', ') }}">{{ r.repetidas|length }} unidade(s) programada(s) em mais de um dia: contadas uma vez</span>{% endif %}
   {% if r.sem_cod %}<span class="av">{{ r.sem_cod }} linha(s) do plano sem código de peça</span>{% endif %}
 </div>
-<div class="mt-grade"><table class="tabela mt-t">
-<thead><tr><th>Material</th><th>Un</th><th class="num">Total</th><th>1º uso</th>{% for d in r.dias %}<th class="num">{{ SEM[d.weekday()] }}<br>{{ d.strftime('%d/%m') }}</th>{% endfor %}</tr></thead>
-{% for fam, ms in fams %}<tbody><tr class="mt-fam"><th colspan="{{ 4 + r.dias|length }}">{{ fam }} <small>{{ ms|length }} item(ns)</small></th></tr>
-{% for m in ms %}<tr>
+{% macro linha(m) %}<tr>
   <td><details><summary><b>{{ m.nome }}</b>{% if m.desc %} <span class="meta">{{ m.desc }}</span>{% endif %}</summary>
     <table class="mt-det">{% for x in m.pecas %}<tr><td>{{ x.data.strftime('%d/%m') }}</td><td>{{ x.obra.split(' | ')[0] }}</td><td><a href="/ficha/{{ x.codigo }}">{{ x.peca }}</a></td><td>{{ x.forma }}</td><td class="num">{{ x.q|qtd }}</td></tr>{% endfor %}</table></details></td>
   <td>{{ m.un }}</td><td class="num"><b>{{ m.total|num(0 if m.un in ('un', 'und', 'pç') else 1) }}</b></td><td>{{ m.primeiro.strftime('%d/%m') }}</td>
   {% for d in r.dias %}{% set q = m.dia.get(d) %}<td class="num">{{ q|qtd if q else '' }}</td>{% endfor %}
-</tr>{% endfor %}</tbody>{% endfor %}
+</tr>{% endmacro %}
+{% if vista == 'obra' %}
+<div class="mt-grade"><table class="tabela mt-t">
+<thead><tr><th>Material</th><th>Un</th><th class="num">Total</th><th>1º uso</th>{% for d in r.dias %}<th class="num">{{ SEM[d.weekday()] }}<br>{{ d.strftime('%d/%m') }}</th>{% endfor %}</tr></thead>
+{% for ob, ms in r.por_obra.items() %}<tbody><tr class="mt-obra"><th colspan="{{ 4 + r.dias|length }}">{{ ob }} <small>{{ ms|length }} material(is) · {{ ms|map(attribute='pecas')|map('length')|sum }} lançamento(s)</small></th></tr>
+{% set ns = namespace(f='') %}{% for m in ms %}{% if m.familia != ns.f %}{% set ns.f = m.familia %}<tr class="mt-fam"><th colspan="{{ 4 + r.dias|length }}">{{ m.familia }}</th></tr>{% endif %}{{ linha(m) }}{% endfor %}</tbody>{% endfor %}
 </table></div>
+{% else %}
+<div class="mt-grade"><table class="tabela mt-t">
+<thead><tr><th>Material</th><th>Un</th><th class="num">Total</th><th>1º uso</th>{% for d in r.dias %}<th class="num">{{ SEM[d.weekday()] }}<br>{{ d.strftime('%d/%m') }}</th>{% endfor %}</tr></thead>
+{% for fam, ms in fams %}<tbody><tr class="mt-fam"><th colspan="{{ 4 + r.dias|length }}">{{ fam }} <small>{{ ms|length }} item(ns)</small></th></tr>
+{% for m in ms %}{{ linha(m) }}{% endfor %}</tbody>{% endfor %}
+</table></div>
+{% endif %}
 {% if r.pend %}<h2>A conferir ({{ r.pend|length }})</h2>
 <p class="meta">Itens em que o Plannix dá um total que não divide pelas unidades da peça. Confira no projeto e acerte a quantidade na ficha: aí entram na conta.</p>
 <table class="tabela" style="max-width:980px"><thead><tr><th>Dia</th><th>Obra</th><th>Peça</th><th>Item</th><th>Por quê</th></tr></thead>
@@ -40,6 +50,7 @@
 .mt-filtro{display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-bottom:8px}.mt-filtro label{display:flex;flex-direction:column;margin:0;font-size:12px}
 .mt-tags{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px}.mt-tags span{background:#eef1f5;border-radius:12px;padding:2px 9px;font-size:12px}.mt-tags .av{background:#fff3cd;color:#7a5600}
 .mt-grade{overflow:auto}.mt-t td,.mt-t th{white-space:nowrap}.mt-t td:first-child{white-space:normal;min-width:260px}
+.mt-obra th{background:#1f4e8c;color:#fff;text-align:left;font-size:14px}.mt-obra small{color:#dbe6f5;font-weight:400}
 .mt-fam th{background:#eef2f8;text-align:left;font-size:13px}.mt-fam small{font-weight:400;color:#667}
 .mt-det{margin:4px 0 6px 12px;font-size:12px;border-collapse:collapse}.mt-det td{padding:1px 8px;border-bottom:1px solid #eef0f4}
 </style>
