@@ -124,18 +124,32 @@ def _tipo(produto: str) -> str:
 
 
 def listas(marcas: list[dict]) -> set[int]:
-    """Etiquetas que estão em quadros/listas da prancha (coluna de nomes empilhados), não na planta."""
-    col: dict[int, list[int]] = defaultdict(list)
-    for i, m in enumerate(marcas):
-        col[round(m["x"] / 4)].append(i)
+    """Etiquetas que estão em quadros/listas da prancha (6+ nomes deitados empilhados na mesma coluna, passo curto),
+    não na planta."""
+    ordem = sorted(range(len(marcas)), key=lambda i: marcas[i]["x"])
+    colunas, atual = [], []
+    for i in ordem:                       # colunas: mesmo x (tolerância de 6 px)
+        if atual and marcas[i]["x"] - marcas[atual[0]]["x"] > 6:
+            colunas.append(atual)
+            atual = []
+        atual.append(i)
+    if atual:
+        colunas.append(atual)
     fora = set()
-    for idx in col.values():
-        if len(idx) < 6:
+    for col in colunas:
+        if len(col) < 6:
             continue
-        ys = sorted(marcas[i]["y"] for i in idx)
-        passos = sorted(b - a for a, b in zip(ys, ys[1:]))
-        if passos and passos[len(passos) // 2] <= 25 and all(marcas[i]["w"] >= marcas[i]["h"] for i in idx):
-            fora |= set(idx)
+        col = sorted(col, key=lambda i: marcas[i]["y"])
+        seq = [col[0]]
+        for a, b in zip(col, col[1:]):    # trechos contínuos (passo de até 25 px)
+            if marcas[b]["y"] - marcas[a]["y"] <= 25:
+                seq.append(b)
+                continue
+            if len(seq) >= 6 and all(marcas[k]["w"] >= marcas[k]["h"] for k in seq):
+                fora |= set(seq)
+            seq = [b]
+        if len(seq) >= 6 and all(marcas[k]["w"] >= marcas[k]["h"] for k in seq):
+            fora |= set(seq)
     return fora
 
 
@@ -260,7 +274,10 @@ def tela(db: Session, p, caminho, zoom: float, atrib: list[dict]) -> dict:
         pg = doc[0]
         mtx = pg.rotation_matrix * pymupdf.Matrix(zoom, zoom)
         brutas = []
+        nomes_obra = set(db.scalars(select(Peca.peca).where(Peca.obra_id == p.obra_id)))
         for mk in atrib:
+            if mk["t"] not in nomes_obra:       # texto da prancha que não é peça desta obra (cotas, detalhes, legendas)
+                continue
             r = pymupdf.Rect(mk["r"]) * mtx
             brutas.append(dict(p=mk["t"], x=round(r.x0), y=round(r.y0), w=round(r.width), h=round(r.height), _cod=mk.get("cod")))
     lst = listas(brutas)
