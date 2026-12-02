@@ -490,7 +490,7 @@ def miniatura(tipo: str, oid: int, t: str = "m", alg: str = "geo", db: Session =
     if not x or not x.arquivo:
         raise HTTPException(404, "Desenho não guardado no servidor.")
     try:
-        f = mn.gerar(x.arquivo, t, alg if alg in ("geo", "tit") else "geo")
+        f = mn.gerar(x.arquivo, "m" if t == "p" else t)   # recorte da peça desligado até sair do processo do app
     except Exception:
         raise HTTPException(500, "Não consegui gerar a miniatura deste PDF.")
     if not f:
