@@ -4,7 +4,7 @@
 --           Liberada = 1 quando foi liberado depois da recusa (retrabalho aprovado)
 --   QD2     ficha de verificação da qualidade com status de reprovação na etapa
 --   ITEM    item da ficha de verificação reprovado (descrição do item e observação do inspetor)
---   RECUSA  peça recusada que ganhou código novo (PJREGPROJETO.NOVOCODIGORECUSA)
+--   RECUSA  peça recusada: ganhou código novo (PJREGPROJETO.NOVOCODIGORECUSA) ou foi descartada (STATUS D)
 --   VALOR   resumo dos valores de status que existem no banco (para o app conferir o que é reprovação)
 -- {SIGLAS} é trocado pelo script pela lista das obras ativas no app.
 -- Versão 2 (02/12): status do item = item/tratamento/ficha; data de recusa 01/01/1900 (padrão do banco) não conta.
@@ -68,7 +68,7 @@ WHERE it.SA IN ('R', 'N', 'NC', 'REP', 'REPROVADO', 'REPROVADA', 'RECUSADO', 'RE
 UNION ALL
 SELECT rp.CODIGOCONTROLE, rp.SIGLA, rp.NOMEPECA, 'RECUSA', 'PECA', CONVERT(varchar(16), rp.DATASTATUS, 120), '0', NULL,
        LEFT(ISNULL(rp.STATUS, ''), 60), LEFT(rp.NOVOCODIGORECUSA, 300), CASE WHEN ISNULL(rp.PODEREAPROVEITAR, 0) <> 0 THEN 'pode reaproveitar' ELSE '' END
-FROM rp WHERE ISNULL(rp.NOVOCODIGORECUSA, '') <> ''
+FROM rp WHERE ISNULL(rp.NOVOCODIGORECUSA, '') <> '' OR UPPER(LTRIM(RTRIM(ISNULL(rp.STATUS, '')))) = 'D'
 UNION ALL
 SELECT '', '', '', 'VALOR', 'QD2.' + q2.ETAPA, NULL, '', NULL, LEFT(q2.ST, 60), CAST(COUNT(*) AS varchar(20)), '' FROM q2 GROUP BY q2.ETAPA, q2.ST
 UNION ALL

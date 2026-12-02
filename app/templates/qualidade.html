@@ -48,7 +48,7 @@
   <div class="rq-kpis">
     <button type="button" class="rq-kpi" data-fsit="aberta"><b style="color:#c62828" data-cnt="aberta"></b><span>em aberto</span></button>
     <button type="button" class="rq-kpi" data-fsit="liberada"><b style="color:#3b8a2e" data-cnt="liberada"></b><span>liberadas após tratamento</span></button>
-    <button type="button" class="rq-kpi" data-fsit="substituida"><b style="color:#7a4a00" data-cnt="substituida"></b><span>recusadas com código novo</span></button>
+    <button type="button" class="rq-kpi" data-fsit="substituida"><b style="color:#7a4a00" data-cnt="substituida"></b><span>peças recusadas (código novo ou descartada)</span></button>
     <button type="button" class="rq-kpi" data-fpasso="" id="rqMaxPasso"><b><span id="rqMaxNome"></span> <span style="display:inline;font-size:14px" id="rqMaxN"></span></b><span>etapa com mais peças rejeitadas</span></button>
   </div>
   <div class="rq-filtros" role="search">
@@ -56,7 +56,7 @@
       <button type="button" data-sit="">Todas <span data-cnt="todas"></span></button>
       <button type="button" data-sit="aberta">Em aberto <span data-cnt="aberta"></span></button>
       <button type="button" data-sit="liberada">Liberadas <span data-cnt="liberada"></span></button>
-      <button type="button" data-sit="substituida">Código novo <span data-cnt="substituida"></span></button>
+      <button type="button" data-sit="substituida">Recusadas <span data-cnt="substituida"></span></button>
     </div>
     {% if obras|length > 1 %}<select id="rqObra" aria-label="Obra"><option value="">Todas as obras</option>{% for ob in obras %}<option value="{{ ob.id }}">{{ ob.nome }} ({{ ob.n }})</option>{% endfor %}</select>{% endif %}
     <select id="rqPasso" aria-label="Etapa"><option value="">Todas as etapas</option>{% for e in PASSOS %}<option value="{{ loop.index0 }}" data-nome="{{ e }}">{{ e }}</option>{% endfor %}</select>
@@ -103,7 +103,7 @@
     el.innerHTML=`<div class="rq-grid" role="button" tabindex="0" aria-expanded="false">
       <div><b>${esc(r[1])}</b><div class="meta" style="font-size:11px">${sub}</div></div>
       ${[...r[6]].map((c,i)=>`<div class="rq-st"><button type="button" class="${c}" data-passo="${i}" title="${NOMES[i]}: ${ROT[c]}" aria-label="${NOMES[i]}: ${ROT[c]}"${'on'.includes(c)?' tabindex="-1"':''}>${c==='r'?'✕':c==='l'?'✓':''}</button></div>`).join('')}
-      <div class="rq-sit ${r[7]}">${SIT[r[7]]}<small>${r[7]==='substituida'?'código novo '+esc(r[8]):(r[9]?'última em '+r[9]:'')}</small></div></div>`;
+      <div class="rq-sit ${r[7]}">${SIT[r[7]]}<small>${r[7]==='substituida'?(r[8]?'código novo '+esc(r[8]):'descartada'):(r[9]?'última em '+r[9]:'')}</small></div></div>`;
     const g=el.firstElementChild;
     g.addEventListener('click',e=>{const b=e.target.closest('button[data-passo]'); abrir(el,r,b&&'rl'.includes(b.className)?b.dataset.passo:'');});
     g.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target===g){e.preventDefault(); abrir(el,r,'');}});

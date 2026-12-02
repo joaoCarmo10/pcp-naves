@@ -139,7 +139,7 @@ def evento(e: Rejeicao) -> dict:
     sa, sb, sg = (e.status.split("/") + ["", "", ""])[:3] if e.origem == "ITEM" else ("", "", "")
     trat = f"tratamento {sb} ({TRATAMENTO[sb]})" if sb in TRATAMENTO else (f"tratamento {sb}" if sb else "")
     if e.origem == "RECUSA":
-        txt = f"peça recusada, código novo {e.item}" + (f" · {e.obs}" if e.obs else "")
+        txt = (f"peça recusada, código novo {e.item}" if e.item else "peça recusada e descartada (sem código novo)") + (f" · {e.obs}" if e.obs else "")
     else:
         txt = " · ".join(x for x in ((("Não conforme: " if sa == "NC" else "") + e.item) if e.item else "", e.obs, trat) if x)
     return {"passo": i, "etapa": PASSOS[i] if i is not None else etapa(e.etapa), "ficha": e.etapa if e.origem == "ITEM" else "",
