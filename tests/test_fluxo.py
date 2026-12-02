@@ -2026,8 +2026,15 @@ def test_card_planejar_desenho_e_complementos(cliente):
     (DATA_DIR / "pranchas").mkdir(parents=True, exist_ok=True)
     doc = pymupdf.open()
     pg = doc.new_page(width=1190, height=842)
-    pg.draw_rect(pymupdf.Rect(300, 200, 500, 700), color=(0, 0, 0), width=2)
-    pg.insert_text((320, 190), "CONSOLO C03", fontsize=20)
+    pg.insert_text((60, 120), "VISTA SUPERIOR", fontsize=12)
+    pg.draw_rect(pymupdf.Rect(60, 130, 560, 180), color=(0, 0, 0), width=2)
+    pg.insert_text((60, 260), "VISTA LATERAL", fontsize=12)
+    pg.draw_rect(pymupdf.Rect(60, 270, 560, 330), color=(0, 0, 0), width=2)
+    pg.draw_rect(pymupdf.Rect(120, 330, 160, 360), color=(0, 0, 0), width=2)    # consolo
+    pg.insert_text((60, 450), "CORTE LONGITUDINAL", fontsize=12)
+    pg.draw_rect(pymupdf.Rect(60, 460, 560, 560), color=(0, 0, 0), width=2)
+    pg.insert_text((700, 120), "CORTE AA", fontsize=12)
+    pg.draw_rect(pymupdf.Rect(700, 130, 800, 260), color=(0, 0, 0), width=2)
     doc.save(DATA_DIR / rel)
     c = CadastroPeca(obra_id=o.id, peca=p.peca, etapas="", arquivo=rel)
     db.add(c)
@@ -2045,9 +2052,15 @@ def test_card_planejar_desenho_e_complementos(cliente):
     im = Image.open(io.BytesIO(r.content))
     assert im.width <= 520 and im.height < im.width * 3        # margem branca cortada, proporção do desenho
     assert cliente.get(f"/miniatura/c/{c.id}.webp?t=g").status_code == 200
+    rp = cliente.get(f"/miniatura/c/{c.id}.webp?t=p")                      # só a vista lateral da peça
+    ip = Image.open(io.BytesIO(rp.content))
+    assert rp.status_code == 200 and ip.width / ip.height > 4
+    with pymupdf.open(DATA_DIR / rel) as dd:
+        clip = mn.recorte(dd[0])
+    assert 255 < clip.y0 < 275 and clip.y1 < 450 and clip.x1 < 700
     assert cliente.get("/miniatura/c/99999.webp").status_code == 404
     cliente.post("/planejar/revisao", data={"modo": "vazia", "dia": pl.hoje_bahia().isoformat()})
     h = cliente.get("/planejar").text
     assert 'id="f-mini"' in h and "lb-visor" in h and f'"mini": "c/{c.id}"' in h
-    assert mn.limpar({rel}) == 0 and len(list(mn.DIR.iterdir())) == 2
+    assert mn.limpar({rel}) == 0 and len(list(mn.DIR.iterdir())) == 3
     assert mn.limpar(set()) > 0 and not list(mn.DIR.iterdir())

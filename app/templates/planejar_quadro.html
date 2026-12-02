@@ -136,7 +136,7 @@ const FALT = {{ falt|tojson }};
   const comps = g => !(g.cx && g.cx.length) ? "" : `<div class="cp-cx">${g.cx.map(([f, q]) => f === "Consolo"
       ? `<span class="cons" title="${esc(g.cons.map(c => fmtq(c[1]) + "× " + c[0] + (c[2] ? " · " + c[2] : "")).join("\n"))}">${fmtq(q)} consolo${q > 1 ? "s" : ""}</span>`
       : `<span>${fmtq(q)} ${esc(f.toLowerCase())}</span>`).join("")}</div>`;
-  const mini = g => g.mini && fm.checked ? `<button type="button" class="cp-mini" data-mini="${g.mini}" aria-label="Ampliar o desenho de ${esc(g.peca)}"><img loading="lazy" draggable="false" src="/miniatura/${g.mini}.webp?t=m" alt="Desenho de ${esc(g.peca)}" onerror="this.parentNode.remove()"></button>` : "";
+  const mini = g => g.mini && fm.checked ? `<button type="button" class="cp-mini" data-mini="${g.mini}" aria-label="Ampliar o desenho de ${esc(g.peca)}"><img loading="lazy" draggable="false" src="/miniatura/${g.mini}.webp?t=p" alt="Desenho de ${esc(g.peca)}" onerror="this.parentNode.remove()"></button>` : "";
   lista.addEventListener("click", e => { const b = e.target.closest(".cp-mini"); if (!b) return; e.preventDefault(); abrirDesenho(FALT[+b.closest(".pq-item").dataset.i]); });
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
   const num = (v, d) => v == null ? "" : Number(v).toLocaleString("pt-BR", {minimumFractionDigits: d, maximumFractionDigits: d});

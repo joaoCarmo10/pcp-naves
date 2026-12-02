@@ -13,13 +13,55 @@ from pathlib import Path
 from .db import DATA_DIR
 
 DIR = DATA_DIR / "miniaturas"
-LARGURA = {"m": 520, "g": 2600}
-QUALIDADE = {"m": 62, "g": 72}
+LARGURA = {"m": 520, "g": 2600, "p": 560}
+QUALIDADE = {"m": 62, "g": 72, "p": 70}
+VERSAO_RECORTE = "3"    # muda quando a regra do recorte muda: as miniaturas da peça são refeitas
+
+# títulos das vistas na prancha, na ordem de preferência para mostrar a peça
+_VISTAS = [r"VISTA\s+LATERAL", r"VISTA\s+FRONTAL", r"ELEVA[CÇ][AÃ]O", r"VISTA\s+[A-Z]\b", r"FORMA\b(?!.*ARMA)", r"FACE\s+[A-Z1-9]",
+           r"VISTA\s+SUPERIOR", r"PLANTA\b(?!.*LOCA)", r"VISTA\b"]
+_TITULO = re.compile(r"^(VISTA|CORTE|DETALHE|ELEVA|PLANTA|FORMA|F[OÔ]RMA|GABARITO|TABELA|RESUMO|SOLDA|CONSOLO|ARMA|SE[CÇ][AÃ]O|FACE|"
+                     r"ESQUEMA|POSI[CÇ][AÃ]O|LISTA|QUADRO|NOTAS?|LEGENDA|ELAST|NEOPRENE|INSERT|ALÇA|AL[CÇ]A)", re.I)
 _sem = threading.Semaphore(2)
 
 
 def _nome(rel: str, t: str) -> str:
-    return re.sub(r"[^\w.-]+", "_", rel)[-150:] + f"__{t}.webp"
+    return re.sub(r"[^\w.-]+", "_", rel)[-150:] + f"__{t}{VERSAO_RECORTE if t == 'p' else ''}.webp"
+
+
+def recorte(pg) -> "object | None":
+    """Retângulo da vista principal da peça na prancha (vista lateral/frontal/elevação...), pelo título da vista:
+    vai do título até o próximo título abaixo na mesma coluna, e até o próximo título à direita. None: não achou."""
+    import pymupdf
+    spans = []
+    for b in pg.get_text("dict")["blocks"]:
+        for ln in b.get("lines", []):
+            t = " ".join(s_["text"] for s_ in ln["spans"]).strip()
+            if t:
+                spans.append((t.upper(), pymupdf.Rect(ln["bbox"])))
+    tits = [(t, r) for t, r in spans if _TITULO.match(t) and len(t) <= 60]
+    if not tits:
+        return None
+    esc = None
+    for pad in _VISTAS:
+        cand = [(t, r) for t, r in tits if re.match(pad, t)]
+        if cand:
+            esc = min(cand, key=lambda x: (x[1].y0, x[1].x0))
+            break
+    if not esc:
+        return None
+    W, H = pg.rect.width, pg.rect.height
+    h = esc[1]
+    y0 = h.y1 + 1
+    abaixo = [r.y0 for t, r in tits if r.y0 > h.y1 + 2 and abs(r.x0 - h.x0) < 0.12 * W]
+    y1 = min(abaixo) - 2 if abaixo else H * 0.97
+    direita = [r.x0 for t, r in tits if r.x0 > h.x0 + 0.06 * W and r.y0 < y1]
+    x1 = min(direita) - 4 if direita else W * 0.98
+    x0 = max(0, h.x0 - 0.02 * W)
+    clip = pymupdf.Rect(x0, y0, x1, y1) & pg.rect
+    if clip.width < 0.04 * W or clip.height < 0.02 * H:
+        return None
+    return clip
 
 
 def gerar(rel: str, t: str = "m") -> Path | None:
@@ -39,9 +81,16 @@ def gerar(rel: str, t: str = "m") -> Path | None:
             return out
         with pymupdf.open(pdf) as doc:
             pg = doc[0]
-            larg = max(pg.rect.width, 1)
-            z = min(LARGURA[t] * 1.15 / larg, 6.0)      # um pouco a mais: a margem branca sai no corte
-            pix = pg.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False)
+            clip = None
+            if t == "p":
+                try:
+                    clip = recorte(pg)
+                except Exception:   # noqa: BLE001  prancha estranha: fica a folha inteira
+                    clip = None
+            area = clip or pg.rect
+            larg = max(area.width, 1)
+            z = min(LARGURA[t] * 1.15 / larg, 12.0)     # um pouco a mais: a margem branca sai no corte
+            pix = pg.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False, clip=clip)
             img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
         caixa = ImageOps.invert(img.convert("L")).point(lambda v: 255 if v > 24 else 0).getbbox()
         if caixa:

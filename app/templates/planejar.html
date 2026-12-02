@@ -136,7 +136,7 @@ function desenhar() {
       ${g.cx && g.cx.length ? `<div class="cp-cx">${g.cx.map(([f, q]) => f === 'Consolo'
           ? `<span class="cons" title="${escAttr(g.cons.map(c => num(c[1]) + '× ' + c[0] + (c[2] ? ' · ' + c[2] : '')).join('\n'))}">${num(q)} consolo${q > 1 ? 's' : ''}</span>`
           : `<span>${num(q)} ${escAttr(f.toLowerCase())}</span>`).join('')}</div>` : ''}
-      ${g.mini && fMini.checked ? `<button type="button" class="cp-mini" data-mini="${g.mini}" aria-label="Ampliar o desenho de ${escAttr(g.peca)}"><img loading="lazy" src="/miniatura/${g.mini}.webp?t=m" alt="Desenho de ${escAttr(g.peca)}" onerror="this.parentNode.remove()"></button>` : ''}
+      ${g.mini && fMini.checked ? `<button type="button" class="cp-mini" data-mini="${g.mini}" aria-label="Ampliar o desenho de ${escAttr(g.peca)}"><img loading="lazy" src="/miniatura/${g.mini}.webp?t=p" alt="Desenho de ${escAttr(g.peca)}" onerror="this.parentNode.remove()"></button>` : ''}
       <div class="cp-qtd">${n > 1 ? `<input type="number" min="1" max="${n}" value="1" aria-label="Quantidade a programar"> de ${n}` : '1 peça'}</div>
     </div>`;
   }).join('') + (vis.length > 400 ? `<p class="meta">Mostrando 400 de ${vis.length} grupos. Use os filtros.</p>` : '');
