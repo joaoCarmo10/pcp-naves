@@ -1,0 +1,17 @@
+<style>
+  .ac-nav{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 14px}
+  .ac-nav a{padding:6px 12px;border:1px solid var(--linha);border-radius:8px;background:#fff;color:var(--texto);font-size:14px}
+  .ac-nav a.on{background:#1f3a5f;border-color:#1f3a5f;color:#fff}
+  .pill{display:inline-block;font-size:12px;padding:2px 9px;border-radius:10px;white-space:nowrap}
+  .pill.falta{background:#fdecea;color:#b3261e}.pill.atencao{background:#fff4d6;color:#8a5a00}.pill.ok{background:#e6f4ea;color:#256b35}.pill.neutro{background:#eef0f3;color:#555}
+  .ac-tab td.n,.ac-tab th.n{text-align:right;font-variant-numeric:tabular-nums}
+  .ac-card{background:#fff;border:1px solid var(--linha);border-radius:10px;padding:12px 14px}
+</style>
+<h1>Acessórios</h1>
+<nav class="ac-nav" aria-label="Acessórios">
+  <a href="/acessorios" class="{{ 'on' if aba == 'painel' }}">Painel</a>
+  <a href="/acessorios/baixa" class="{{ 'on' if aba == 'baixa' }}">Baixa para produção</a>
+  <a href="/acessorios/estoque" class="{{ 'on' if aba == 'estoque' }}">Entradas e contagem</a>
+  <a href="/acessorios/obras" class="{{ 'on' if aba == 'obras' }}">Por obra</a>
+</nav>
+{% if flash %}<div class="aviso {{ 'erro' if flash.startswith('Erro') else 'ok' }}">{{ flash }}</div>{% endif %}

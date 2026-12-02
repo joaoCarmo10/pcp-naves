@@ -378,6 +378,37 @@ class Rejeicao(Base):
     obs: Mapped[str] = mapped_column(String(300), default="")
 
 
+class Acessorio(Base):
+    """Acessório (complemento) controlado em estoque. chave = família::nome::unidade, a mesma da programação de materiais."""
+    __tablename__ = "acessorios"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    chave: Mapped[str] = mapped_column(String(200), unique=True)
+    nome: Mapped[str] = mapped_column(String(160))
+    familia: Mapped[str] = mapped_column(String(60), default="")
+    un: Mapped[str] = mapped_column(String(20), default="un")
+    minimo: Mapped[float | None] = mapped_column(Float, nullable=True)
+    obs: Mapped[str] = mapped_column(String(300), default="")
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
+class MovAcessorio(Base):
+    """Movimento de estoque de acessório: contagem (valor contado), entrada, baixa (retirada para produção) ou ajuste."""
+    __tablename__ = "mov_acessorios"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    acessorio_id: Mapped[int] = mapped_column(ForeignKey("acessorios.id"), index=True)
+    tipo: Mapped[str] = mapped_column(String(10))
+    qtd: Mapped[float] = mapped_column(Float)
+    projeto: Mapped[float | None] = mapped_column(Float, nullable=True)   # na baixa por peça: o que o projeto pede
+    quando: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, index=True)
+    quem: Mapped[str] = mapped_column(String(60), default="")
+    obra: Mapped[str] = mapped_column(String(120), default="")
+    peca: Mapped[str] = mapped_column(String(60), default="")
+    codigo: Mapped[str] = mapped_column(String(30), default="")
+    nave: Mapped[str] = mapped_column(String(10), default="")
+    obs: Mapped[str] = mapped_column(String(300), default="")
+    lote: Mapped[str] = mapped_column(String(40), default="")    # baixas feitas juntas (uma peça) ficam no mesmo lote
+
+
 class FichaFab(Base):
     """Ficha de fabricação (manual da peça para produção/montagem): o que o PCP e a fábrica preencheram."""
     __tablename__ = "fichas_fab"

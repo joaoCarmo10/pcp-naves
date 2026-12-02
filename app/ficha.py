@@ -295,7 +295,7 @@ def resumo_tipos(db: Session) -> list[dict]:
             for t, n in pecas.most_common()]
 
 
-def grupos_da_peca(db: Session, p: Peca, c, d: dict | None = None, comp=None) -> list:
+def grupos_da_peca(db: Session, p: Peca, c, d: dict | None = None, comp=None, com_armacao: bool = True, tipo_f=False) -> list:
     """Materiais de uma unidade, como na ficha: complementos do Plannix (por unidade), itens a mais, ajustes do PCP e
     a armação. Cada item: chave, nome, un, desc, plannix, usar, efetivo (o que vale), incluido."""
     if d is None:
@@ -309,17 +309,19 @@ def grupos_da_peca(db: Session, p: Peca, c, d: dict | None = None, comp=None) ->
     if plannix:   # o que foi salvo com o nome do relatório continua valendo quando o item passa a vir do banco
         por_norma = {nome_item(k).upper(): k for k in plannix}
         salvo = {por_norma.get(nome_item(k).upper(), k) if k != ARMACAO else k: v for k, v in salvo.items()}
-    tipo_f = db.get(FichaFab, chave_tipo(p))
+    if tipo_f is False:
+        tipo_f = db.get(FichaFab, chave_tipo(p))
     extras = {**{k: {**v, "escopo": "todas"} for k, v in ((tipo_f.dados or {}).get("extras", {}) if tipo_f else {}).items()},
               **{k: {**v, "escopo": "unidade"} for k, v in d.get("extras", {}).items()}}
     grupos: dict[str, list] = {}
     aco = p.peso_aco_frouxo or (c.aco_passivo if c and c.aco_passivo else None)
     vazio = {"usar": None, "local": "", "status": "", "incluido": None}
-    from .aco import resumo_ficha
-    from .models import AcoPeca
-    ap = db.get(AcoPeca, p.codigo)
-    grupos.setdefault("Armação", []).append({"chave": ARMACAO, "nome": "Armadura", "plannix": round(aco, 1) if aco else None,
-                                             "un": "kg", "desc": resumo_ficha(ap.itens) if ap else "", **vazio, **salvo.get(ARMACAO, {})})
+    if com_armacao:
+        from .aco import resumo_ficha
+        from .models import AcoPeca
+        ap = db.get(AcoPeca, p.codigo)
+        grupos.setdefault("Armação", []).append({"chave": ARMACAO, "nome": "Armadura", "plannix": round(aco, 1) if aco else None,
+                                                 "un": "kg", "desc": resumo_ficha(ap.itens) if ap else "", **vazio, **salvo.get(ARMACAO, {})})
     antigos = {k for k in salvo if k != ARMACAO and k not in plannix and k not in extras}   # incluídos na versão anterior
     for nome in sorted(set(plannix) | set(extras) | antigos, key=lambda k: (familia_do_item(k, dets.get(k)), chave_nat(k))):
         ex = extras.get(nome)

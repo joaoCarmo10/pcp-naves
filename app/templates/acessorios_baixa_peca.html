@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block titulo %}Baixa · {{ p.peca }} | PCP Naves{% endblock %}
+{% block corpo %}
+{% include "_acessorios_nav.html" %}
+<p class="sub" style="margin:-6px 0 8px"><a href="/acessorios/baixa">Baixa para produção</a> ›</p>
+<h2 style="margin-top:0">{{ p.peca }} <span class="meta" style="font-weight:400">{{ p.codigo }} · {{ p.obra.nome }}{{ ' · ' ~ ip.nave ~ ' · ' ~ ip.forma.split(' - ', 1)[-1] if ip }}</span></h2>
+{% if ja %}<div class="aviso" style="background:#fff8e1;border:1px solid #f0c36d">Esta peça já teve baixa: {% for m in ja %}{{ fmt(m.qtd) }} {{ cat[m.acessorio_id].nome if m.acessorio_id in cat else '' }} em {{ m.quando.strftime('%d/%m') }}{{ '; ' if not loop.last }}{% endfor %}. Confira antes de baixar de novo.</div>{% endif %}
+{% if its %}
+<form method="post" class="ac-card" style="max-width:720px">
+  <input type="hidden" name="nave" value="{{ ip.nave if ip else '' }}">
+  <label class="meta" style="display:flex;gap:8px;align-items:center;margin-bottom:8px">Unidades desta peça
+    <input type="number" name="unidades" id="un" value="{{ ip.qtd if ip and ip.qtd else 1 }}" min="1" step="1" style="width:80px"></label>
+  <table class="t ac-tab" style="margin:0">
+    <tr><th>Acessório</th><th class="n">Projeto</th><th class="n">Retirar</th></tr>
+    {% for i in its %}
+    <tr><td>{{ i.nome }}<div class="meta">{{ i.familia }}{{ ' · ' ~ i.desc if i.desc }}</div></td>
+      <td class="n"><span data-p="{{ i.qtd }}">{{ fmt(i.qtd) }}</span> {{ i.un }}<input type="hidden" name="p_{{ i.id }}" value="{{ i.qtd }}"></td>
+      <td class="n"><input name="q_{{ i.id }}" data-base="{{ i.qtd }}" value="{{ fmt(i.qtd) }}" inputmode="decimal" style="width:90px;text-align:right" aria-label="Quantidade a retirar de {{ i.nome }}"></td></tr>
+    {% endfor %}
+  </table>
+  <label class="meta" style="display:block;margin-top:8px">Observação<input name="obs" placeholder="opcional" style="width:100%"></label>
+  {% if pode %}<div style="display:flex;gap:8px;margin-top:10px"><button type="submit">Confirmar baixa</button><a class="botao sec" href="/acessorios/baixa">Cancelar</a></div>
+  {% else %}<p class="meta">Seu perfil só pode ver.</p>{% endif %}
+  <p class="meta" style="margin:8px 0 0">Já vem preenchido com o que o projeto pede. Mude se for retirar outra quantidade; deixe vazio o que não for retirar.</p>
+</form>
+<script>
+document.getElementById('un').addEventListener('input',e=>{const n=Math.max(1,+e.target.value||1);
+  document.querySelectorAll('input[data-base]').forEach(i=>{i.value=String(Math.round(+i.dataset.base*n*100)/100).replace('.',',');});
+  document.querySelectorAll('[data-p]').forEach(s=>s.textContent=String(Math.round(+s.dataset.p*n*100)/100).replace('.',','));});
+</script>
+{% else %}<div class="vazio" style="max-width:720px">Esta peça não tem acessórios no cadastro do Plannix nem itens incluídos na ficha. Use a baixa avulsa se for retirar algo.</div>{% endif %}
+{% endblock %}

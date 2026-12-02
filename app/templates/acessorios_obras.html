@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block titulo %}Acessórios por obra | PCP Naves{% endblock %}
+{% block corpo %}
+{% include "_acessorios_nav.html" %}
+{% if nomes %}
+<form method="get" style="margin-bottom:10px"><select name="obra" onchange="this.form.submit()" aria-label="Obra" style="width:auto">{% for n in nomes %}<option{{ ' selected' if n == sel }}>{{ n }}</option>{% endfor %}</select></form>
+<table class="t ac-tab" style="max-width:1180px">
+  <tr><th>Acessório</th><th>Família</th><th class="n" title="Todas as peças da obra">Projeto</th><th class="n" title="Nas peças já fabricadas">Nas fabricadas</th>
+    <th class="n" title="Nas peças a fabricar">Falta aplicar</th><th class="n" title="Baixas registradas para esta obra">Baixado</th><th>Avanço</th></tr>
+  {% for l in linhas %}{% set pct = (l.feito / l.projeto) if l.projeto else 0 %}
+  <tr><td>{% if l.a %}<a href="/acessorios/item/{{ l.a.id }}">{{ l.nome }}</a>{% else %}{{ l.nome }}{% endif %} <span class="meta">{{ l.un }}</span></td><td class="meta">{{ l.familia }}</td>
+    <td class="n">{{ fmt(l.projeto) }}</td><td class="n">{{ fmt(l.feito) }}</td><td class="n"><b>{{ fmt(l.falta) }}</b></td><td class="n">{{ fmt(l.baixado) if l.baixado else '-' }}</td>
+    <td style="min-width:120px"><div style="background:#eef0f3;border-radius:4px;height:8px;width:110px" title="{{ '%.0f' % (pct * 100) }}%"><div style="background:#3b8a2e;height:8px;border-radius:4px;width:{{ (pct * 110)|round|int }}px"></div></div></td></tr>
+  {% endfor %}
+</table>
+<p class="meta">Projeto: soma da ficha de todas as peças da obra no Plannix. "Baixado" só conta baixas feitas a partir do início do controle no app.</p>
+{% else %}<div class="vazio">Nenhum acessório nas peças das obras ativas.</div>{% endif %}
+{% endblock %}

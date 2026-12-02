@@ -1931,3 +1931,70 @@ def test_rejeicoes_da_qualidade(cliente, tmp_path):
     e = cliente.post("/api/qualidade/erro", content=gzip.compress(json.dumps({"erro": "Timeout expired", "colunas": "x"}).encode()),
                      headers={"Authorization": "Bearer tk", "Content-Encoding": "gzip"})
     assert e.json()["ok"] and "Timeout expired" in cliente.get("/importar").text
+
+
+def test_acessorios_estoque_e_baixa(cliente):
+    """Acessórios: necessidade pela programação e pelas obras, contagem vira estoque, baixa por peça (sugere o projeto),
+    desvio baixado x projeto, desfazer no dia, entrada e por obra."""
+    from datetime import timedelta
+    from sqlalchemy import select
+    from app import acessorios as ac
+    from app import planejar as pl
+    from app.db import SessionLocal
+    from app.models import Acessorio, ComplementoPeca, ItemProg, MovAcessorio, Obra, Peca, RevisaoProg
+    cliente.post("/importar", files={"arquivo": ("obra.xls", COMPLETA)})
+    cliente.post("/obras/escolher", data={"obra": [str(o.id) for o in SessionLocal().query(Obra)]})
+    hoje = pl.hoje_bahia()
+    cliente.post("/planejar/revisao", data={"modo": "vazia", "dia": hoje.isoformat()})
+    db = SessionLocal()
+    rev = db.scalars(select(RevisaoProg)).all()[-1]
+    ps = list(db.scalars(select(Peca).where(Peca.fabricada.is_(False)).order_by(Peca.codigo)))
+    for p in ps:
+        db.add(ComplementoPeca(codigo=p.codigo, sigla="9999", peca=p.peca, origem="banco", itens={"NP3": 2, "LUVA 16": 4},
+                               detalhes={"NP3": {"tipo": "Neoprene", "un": "und"}, "LUVA 16": {"tipo": "Luva", "un": "und"}}))
+    d0, d1, p0, p1 = ac.semanas(hoje)
+    db.add(ItemProg(revisao_id=rev.id, data=d0, nave="N1", forma="N1 - F4", obra="OB", peca=ps[0].peca, codigo=ps[0].codigo, qtd=1))
+    db.commit()
+    h = cliente.get("/acessorios").text
+    assert "Fazer a contagem inicial" in h and "NP3" in h and "sem contagem" in h
+    r = ac.painel(SessionLocal(), hoje)
+    np3 = next(l for l in r["linhas"] if l["a"].nome == "NP3")
+    assert np3["esta"] == 2 and np3["pend"] == 2 * len(ps) and np3["saldo"] is None
+    # contagem: 1 NP3 e 10 luvas -> NP3 falta 1 esta semana
+    cat = {a.nome: a for a in SessionLocal().scalars(select(Acessorio))}
+    cliente.post("/acessorios/contagem", data={f"c_{cat['NP3'].id}": "1", f"c_{cat['LUVA 16'].id}": "10"})
+    r = ac.painel(SessionLocal(), hoje)
+    np3 = next(l for l in r["linhas"] if l["a"].nome == "NP3")
+    assert np3["saldo"] == 1 and np3["cls"] == "falta" and "falta 1 esta semana" == np3["sit"]
+    # entrada de 5 NP3
+    cliente.post("/acessorios/entrada", data={"acessorio_id": cat["NP3"].id, "qtd": "5", "obs": "NF 123"})
+    # baixa da peça programada: tela sugere o projeto; retira 3 NP3 (projeto 2) e 4 luvas
+    hb = cliente.get("/acessorios/baixa").text
+    assert ps[0].peca in hb and f"/acessorios/baixa/{ps[0].codigo}" in hb
+    hp = cliente.get(f"/acessorios/baixa/{ps[0].codigo}").text
+    assert "Confirmar baixa" in hp and 'value="2"' in hp
+    cliente.post(f"/acessorios/baixa/{ps[0].codigo}", data={"unidades": "1", f"q_{cat['NP3'].id}": "3", f"p_{cat['NP3'].id}": "2",
+                                                         f"q_{cat['LUVA 16'].id}": "4", f"p_{cat['LUVA 16'].id}": "4"})
+    s = ac.saldos(SessionLocal())
+    assert s[cat["NP3"].id]["saldo"] == 3 and s[cat["LUVA 16"].id]["saldo"] == 6
+    r = ac.painel(SessionLocal(), hoje)
+    assert abs(r["desvio"] - (7 - 6) / 6) < 1e-9 and r["baixas_hoje"] == 1
+    assert "✓ baixada" in cliente.get("/acessorios/baixa").text
+    # desfazer a baixa do dia
+    lote = SessionLocal().scalar(select(MovAcessorio.lote).where(MovAcessorio.tipo == "baixa"))
+    cliente.post(f"/acessorios/lote/{lote}/desfazer")
+    assert ac.saldos(SessionLocal())[cat["NP3"].id]["saldo"] == 6
+    # recontagem com diferença fica registrada
+    cliente.post("/acessorios/contagem", data={f"c_{cat['NP3'].id}": "4"})
+    m = SessionLocal().scalars(select(MovAcessorio).where(MovAcessorio.tipo == "contagem").order_by(MovAcessorio.id.desc())).first()
+    assert m.obs == "esperado 6"
+    hi = cliente.get(f"/acessorios/item/{cat['NP3'].id}").text
+    assert "esperado 6" in hi and "NF 123" in hi
+    ho = cliente.get("/acessorios/obras").text
+    assert "NP3" in ho and "Falta aplicar" in ho
+    assert "Entradas e contagem" in cliente.get("/acessorios/estoque").text
+    # avulsa e acessório novo
+    cliente.post("/acessorios/novo", data={"nome": "Espaçador 3 cm", "familia": "Outros", "un": "un"})
+    novo = SessionLocal().scalar(select(Acessorio).where(Acessorio.nome == "Espaçador 3 cm"))
+    cliente.post("/acessorios/avulsa", data={"acessorio_id": novo.id, "qtd": "20", "obra": "reposição"})
+    assert ac.saldos(SessionLocal())[novo.id]["baixas"] == 20

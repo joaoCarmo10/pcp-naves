@@ -30,7 +30,7 @@ from . import premissas as pm
 from . import replanejar as rp
 from . import acesso, armacao as arm, autodoc, cadastro as cad, formas as fm, pecas_tab as ptab, pxr_rel as pxr, planejar as pl, plannix, plantas, programacao as pg
 from .db import DADOS_EFEMEROS, DATA_DIR, Base, SessionLocal, engine, get_db, migrar
-from .models import Rejeicao, Apontamento, Auditoria, CadastroPeca, Config, DesenhoAutodoc, Divulgacao, Forma, Perfil, Usuario, Importacao, ItemProg, Obra, Peca, Planta, Premissa, RevisaoProg
+from .models import Acessorio, MovAcessorio, Rejeicao, Apontamento, Auditoria, CadastroPeca, Config, DesenhoAutodoc, Divulgacao, Forma, Perfil, Usuario, Importacao, ItemProg, Obra, Peca, Planta, Premissa, RevisaoProg
 from .status import (CORES, LEGENDA, LEGENDA_UNID, atribuir_obra, chave_natural, desenhadas, por_produto, resumo,
                      status_da_obra, status_folha, tipos_da_folha, unidades_da_obra)
 
@@ -888,6 +888,235 @@ def _linhas_qualidade(db: Session, o: Obra, rej: dict) -> list[dict]:
     for r in rq:
         r["obra_id"], r["obra"] = o.id, o.nome
     return rq
+
+
+# ---------------------------------------------------------------- acessórios (estoque, baixas, necessidade)
+def fch_chave_nat(t: str):
+    from . import ficha as fch
+    return fch.chave_nat(t)
+
+
+def _quem(request: Request) -> str:
+    u = getattr(request.state, "usuario", None)
+    return (u.nome if u else "") or "app"
+
+
+def _num(v: str) -> float | None:
+    v = (v or "").strip().replace(" ", "")
+    if not v:
+        return None
+    if "," in v:
+        v = v.replace(".", "").replace(",", ".")
+    try:
+        return float(v)
+    except ValueError:
+        return None
+
+
+@app.get("/acessorios", response_class=HTMLResponse)
+def acessorios_painel(request: Request, db: Session = Depends(get_db)):
+    from . import acessorios as ac
+    r = ac.painel(db, pl.hoje_bahia())
+    return tpl.TemplateResponse(request, "acessorios.html", {"r": r, "fmt": ac.fmt, "aba": "painel", "base": ultima_base(db),
+                                                             "flash": request.session.pop("flash", None), "pode": request.state.nivel_pagina >= 2,
+                                                             "familias": sorted({l["a"].familia for l in r["linhas"]})})
+
+
+@app.get("/acessorios/item/{aid}", response_class=HTMLResponse)
+def acessorio_ver(request: Request, aid: int, db: Session = Depends(get_db)):
+    from . import acessorios as ac
+    a = db.get(Acessorio, aid) or _404()
+    movs = list(db.scalars(select(MovAcessorio).where(MovAcessorio.acessorio_id == aid).order_by(MovAcessorio.quando.desc(), MovAcessorio.id.desc()).limit(300)))
+    obras = ac.por_obra(db).get(a.chave, {}).get("obras", {})
+    s = ac.saldos(db).get(aid)
+    return tpl.TemplateResponse(request, "acessorio_item.html", {"a": a, "movs": movs, "obras": obras, "s": s, "fmt": ac.fmt, "TIPOS": ac.TIPOS,
+                                                                 "aba": "", "base": ultima_base(db), "flash": request.session.pop("flash", None),
+                                                                 "pode": request.state.nivel_pagina >= 2})
+
+
+@app.post("/acessorios/item/{aid}")
+def acessorio_salvar(request: Request, aid: int, minimo: str = Form(""), obs: str = Form(""), db: Session = Depends(get_db)):
+    a = db.get(Acessorio, aid) or _404()
+    a.minimo = _num(minimo)
+    a.obs = obs.strip()[:300]
+    db.commit()
+    _flash(request, "Acessório atualizado.")
+    return RedirectResponse(f"/acessorios/item/{aid}", status_code=303)
+
+
+@app.get("/acessorios/baixa", response_class=HTMLResponse)
+def acessorios_baixa(request: Request, dia: str = "", q: str = "", db: Session = Depends(get_db)):
+    from . import acessorios as ac
+    d = _data(dia) or pl.hoje_bahia()
+    achadas = []
+    if q.strip():
+        t = f"%{q.strip()}%"
+        achadas = list(db.scalars(select(Peca).join(Obra).where(Obra.ativa.is_(True), (Peca.peca.ilike(t)) | (Peca.codigo.ilike(t)))
+                                  .order_by(Peca.fabricada, Peca.peca).limit(40)))
+    hoje0 = datetime.combine(pl.hoje_bahia(), datetime.min.time())
+    movs = list(db.scalars(select(MovAcessorio).where(MovAcessorio.tipo == "baixa", MovAcessorio.quando >= hoje0 - timedelta(days=6))
+                           .order_by(MovAcessorio.quando.desc(), MovAcessorio.id)))
+    lotes: dict = {}
+    for m in movs:
+        lotes.setdefault(m.lote or str(m.id), []).append(m)
+    cat = {a.id: a for a in db.scalars(select(Acessorio))}
+    return tpl.TemplateResponse(request, "acessorios_baixa.html", {
+        "dia": d, "pecas": ac.pecas_do_dia(db, d), "q": q, "achadas": achadas, "lotes": list(lotes.items())[:60], "cat": cat,
+        "hoje0": hoje0, "fmt": ac.fmt, "aba": "baixa", "base": ultima_base(db), "flash": request.session.pop("flash", None),
+        "pode": request.state.nivel_pagina >= 2, "itens": sorted(cat.values(), key=lambda a: (a.familia, a.nome))})
+
+
+@app.get("/acessorios/baixa/{codigo}", response_class=HTMLResponse)
+def acessorios_baixa_peca(request: Request, codigo: str, db: Session = Depends(get_db)):
+    from . import acessorios as ac
+    p = db.scalar(select(Peca).where(Peca.codigo == codigo)) or _404()
+    its = ac.itens_da_peca(db, p, cad.de_peca(cad.indice(db, [p.obra_id]), p))
+    cat = ac.garantir(db, {i["chave"]: i for i in its})
+    for i in its:
+        i["id"] = cat[i["chave"]].id
+    ja = list(db.scalars(select(MovAcessorio).where(MovAcessorio.tipo == "baixa", MovAcessorio.codigo == codigo)))
+    from . import programacao as pg
+    rev = pg.revisao_atual(db)
+    ip = db.scalar(select(ItemProg).where(ItemProg.revisao_id == rev.id, ItemProg.codigo == codigo).order_by(ItemProg.data.desc())) if rev else None
+    return tpl.TemplateResponse(request, "acessorios_baixa_peca.html", {
+        "p": p, "its": its, "ja": ja, "cat": {a.id: a for a in cat.values()}, "ip": ip, "fmt": ac.fmt, "aba": "baixa",
+        "base": ultima_base(db), "pode": request.state.nivel_pagina >= 2})
+
+
+@app.post("/acessorios/baixa/{codigo}")
+async def acessorios_baixa_peca_gravar(request: Request, codigo: str, db: Session = Depends(get_db)):
+    from . import acessorios as ac
+    p = db.scalar(select(Peca).where(Peca.codigo == codigo)) or _404()
+    f = await request.form()
+    un = _num(str(f.get("unidades", "1"))) or 1
+    linhas = []
+    for k, v in f.multi_items():
+        if k.startswith("q_"):
+            q = _num(str(v))
+            proj = _num(str(f.get("p_" + k[2:], "")))
+            linhas.append({"acessorio_id": int(k[2:]), "qtd": q, "projeto": proj * un if proj is not None else None})
+    n = ac.baixar(db, _quem(request), linhas, obra=p.obra.nome if p.obra else "", peca=p.peca, codigo=p.codigo,
+                  nave=str(f.get("nave", ""))[:10], obs=str(f.get("obs", "")))
+    _flash(request, f"Baixa de {p.peca} registrada: {n} acessório(s)." if n else "Nada baixado: nenhuma quantidade preenchida.")
+    return RedirectResponse("/acessorios/baixa", status_code=303)
+
+
+@app.post("/acessorios/avulsa")
+def acessorios_avulsa(request: Request, acessorio_id: int = Form(...), qtd: str = Form(...), obra: str = Form(""), obs: str = Form(""),
+                      db: Session = Depends(get_db)):
+    from . import acessorios as ac
+    db.get(Acessorio, acessorio_id) or _404()
+    q = _num(qtd)
+    n = ac.baixar(db, _quem(request), [{"acessorio_id": acessorio_id, "qtd": q}], obra=obra, obs=obs) if q else 0
+    _flash(request, "Baixa avulsa registrada." if n else "Informe a quantidade.")
+    return RedirectResponse("/acessorios/baixa", status_code=303)
+
+
+@app.post("/acessorios/lote/{lote}/desfazer")
+def acessorios_desfazer(request: Request, lote: str, db: Session = Depends(get_db)):
+    """Desfaz uma baixa do dia (engano na hora de registrar)."""
+    hoje0 = datetime.combine(pl.hoje_bahia(), datetime.min.time())
+    ms = list(db.scalars(select(MovAcessorio).where(MovAcessorio.lote == lote[:40], MovAcessorio.tipo == "baixa", MovAcessorio.quando >= hoje0)))
+    for m in ms:
+        db.delete(m)
+    db.commit()
+    _flash(request, "Baixa desfeita." if ms else "Só dá para desfazer baixa feita hoje.")
+    return RedirectResponse("/acessorios/baixa", status_code=303)
+
+
+@app.get("/acessorios/estoque", response_class=HTMLResponse)
+def acessorios_estoque(request: Request, db: Session = Depends(get_db)):
+    from . import acessorios as ac
+    r = ac.painel(db, pl.hoje_bahia())
+    usados = {l["a"].id for l in r["linhas"]}
+    cat = sorted(db.scalars(select(Acessorio)), key=lambda a: (a.id not in usados, a.familia, fch_chave_nat(a.nome)))
+    sal = ac.saldos(db)
+    ult = list(db.scalars(select(MovAcessorio).where(MovAcessorio.tipo.in_(["entrada", "contagem", "ajuste"]))
+                          .order_by(MovAcessorio.quando.desc(), MovAcessorio.id.desc()).limit(40)))
+    return tpl.TemplateResponse(request, "acessorios_estoque.html", {
+        "cat": cat, "sal": sal, "usados": usados, "ult": ult, "fmt": ac.fmt, "TIPOS": ac.TIPOS, "aba": "estoque", "base": ultima_base(db),
+        "flash": request.session.pop("flash", None), "pode": request.state.nivel_pagina >= 2,
+        "cmap": {a.id: a for a in cat}, "familias": [f for f, _ in __import__("app.ficha", fromlist=["FAMILIAS"]).FAMILIAS] + ["Outros"]})
+
+
+@app.post("/acessorios/entrada")
+def acessorios_entrada(request: Request, acessorio_id: int = Form(...), qtd: str = Form(...), obs: str = Form(""), db: Session = Depends(get_db)):
+    db.get(Acessorio, acessorio_id) or _404()
+    q = _num(qtd)
+    if not q or q <= 0:
+        _flash(request, "Erro: informe a quantidade recebida.")
+    else:
+        db.add(MovAcessorio(acessorio_id=acessorio_id, tipo="entrada", qtd=q, quem=_quem(request), obs=obs.strip()[:300]))
+        db.commit()
+        _flash(request, "Entrada registrada.")
+    return RedirectResponse("/acessorios/estoque", status_code=303)
+
+
+@app.post("/acessorios/contagem")
+async def acessorios_contagem(request: Request, db: Session = Depends(get_db)):
+    """Contagem (inventário): só os itens preenchidos; o valor contado passa a ser o saldo. A diferença fica registrada."""
+    from . import acessorios as ac
+    f = await request.form()
+    sal = ac.saldos(db)
+    n, difs = 0, 0
+    agora = datetime.now()
+    for k, v in f.multi_items():
+        if not k.startswith("c_"):
+            continue
+        q = _num(str(v))
+        if q is None or q < 0:
+            continue
+        aid = int(k[2:])
+        s = sal.get(aid)
+        esperado = s["saldo"] if s and s["contagem"] else None
+        obs = f"esperado {ac.fmt(esperado)}" if esperado is not None else "primeira contagem"
+        if esperado is not None and abs(q - esperado) > 1e-9:
+            difs += 1
+        db.add(MovAcessorio(acessorio_id=aid, tipo="contagem", qtd=q, quem=_quem(request), quando=agora, obs=obs))
+        n += 1
+    db.commit()
+    _flash(request, f"Contagem salva: {n} item(ns){f', {difs} com diferença do esperado' if difs else ''}." if n else "Nenhum item contado.")
+    return RedirectResponse("/acessorios/estoque", status_code=303)
+
+
+@app.post("/acessorios/novo")
+def acessorios_novo(request: Request, nome: str = Form(...), familia: str = Form("Outros"), un: str = Form("un"), db: Session = Depends(get_db)):
+    from . import acessorios as ac
+    nome = nome.strip()
+    if not nome:
+        _flash(request, "Erro: informe o nome do acessório.")
+        return RedirectResponse("/acessorios/estoque", status_code=303)
+    k = ac.chave_item(familia or "Outros", nome, un.strip() or "un")
+    if db.scalar(select(Acessorio).where(Acessorio.chave == k)):
+        _flash(request, "Esse acessório já existe.")
+    else:
+        db.add(Acessorio(chave=k, nome=nome[:160], familia=(familia or "Outros")[:60], un=(un.strip() or "un")[:20]))
+        db.commit()
+        _flash(request, "Acessório cadastrado.")
+    return RedirectResponse("/acessorios/estoque", status_code=303)
+
+
+@app.get("/acessorios/obras", response_class=HTMLResponse)
+def acessorios_obras(request: Request, obra: str = "", db: Session = Depends(get_db)):
+    from . import acessorios as ac
+    po = ac.por_obra(db)
+    nomes = sorted({ob for m in po.values() for ob in m["obras"]})
+    sel = obra if obra in nomes else (nomes[0] if nomes else "")
+    cat = {a.chave: a for a in db.scalars(select(Acessorio))}
+    bx = defaultdict(float)
+    for m in db.scalars(select(MovAcessorio).where(MovAcessorio.tipo == "baixa", MovAcessorio.obra == sel)):
+        bx[m.acessorio_id] += m.qtd
+    linhas = []
+    for k, m in po.items():
+        o = m["obras"].get(sel)
+        if not o:
+            continue
+        a = cat.get(k)
+        linhas.append({"k": k, "a": a, "familia": m["familia"], "nome": m["nome"], "un": m["un"], "projeto": o["projeto"], "feito": o["feito"],
+                       "falta": o["projeto"] - o["feito"], "baixado": bx.get(a.id, 0.0) if a else 0.0})
+    linhas.sort(key=lambda l: (l["familia"], fch_chave_nat(l["nome"])))
+    return tpl.TemplateResponse(request, "acessorios_obras.html", {"nomes": nomes, "sel": sel, "linhas": linhas, "fmt": ac.fmt, "aba": "obras",
+                                                                  "base": ultima_base(db)})
 
 
 @app.get("/qualidade/peca/{codigo}")

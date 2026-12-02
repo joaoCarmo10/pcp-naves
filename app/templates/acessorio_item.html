@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block titulo %}{{ a.nome }} | PCP Naves{% endblock %}
+{% block corpo %}
+{% include "_acessorios_nav.html" %}
+<p class="sub" style="margin:-6px 0 4px"><a href="/acessorios">Painel</a> ›</p>
+<h2 style="margin-top:0">{{ a.nome }} <span class="meta" style="font-weight:400">{{ a.familia }} · {{ a.un }}</span></h2>
+<div class="kpis" style="margin-bottom:12px">
+  <div class="kpi"><b>{{ fmt(s.saldo) if s and s.contagem else '-' }}</b><span>estoque {{ '(contado em ' ~ s.contagem.strftime('%d/%m') ~ ')' if s and s.contagem else '(sem contagem)' }}</span></div>
+  <div class="kpi"><b>{{ fmt(s.entradas) if s else 0 }}</b><span>entradas desde a contagem</span></div>
+  <div class="kpi"><b>{{ fmt(s.baixas) if s else 0 }}</b><span>baixas desde a contagem</span></div>
+</div>
+{% if pode %}<form method="post" class="linha" style="max-width:1180px">
+  <label>Estoque mínimo<input name="minimo" value="{{ fmt(a.minimo) if a.minimo is not none else '' }}" inputmode="decimal" style="width:110px"></label>
+  <label>Observação<input name="obs" value="{{ a.obs }}" style="width:320px"></label>
+  <button class="sec" type="submit">Salvar</button></form>{% endif %}
+{% if obras %}<h2>Nas obras ativas</h2>
+<table class="t ac-tab" style="max-width:780px"><tr><th>Obra</th><th class="n">Projeto</th><th class="n">Nas fabricadas</th><th class="n">Falta aplicar</th></tr>
+  {% for ob, o in obras|dictsort %}<tr><td><a href="/acessorios/obras?obra={{ ob|urlencode }}">{{ ob }}</a></td><td class="n">{{ fmt(o.projeto) }}</td><td class="n">{{ fmt(o.feito) }}</td><td class="n"><b>{{ fmt(o.projeto - o.feito) }}</b></td></tr>{% endfor %}
+</table>{% endif %}
+<h2>Movimentos</h2>
+{% if movs %}<table class="t ac-tab" style="max-width:1180px">
+  <tr><th>Quando</th><th>Tipo</th><th class="n">Quantidade</th><th>Peça / obra</th><th>Quem</th><th>Obs.</th></tr>
+  {% for m in movs %}<tr><td>{{ m.quando.strftime('%d/%m/%Y %H:%M') }}</td><td>{{ TIPOS[m.tipo] }}</td>
+    <td class="n">{{ '-' if m.tipo == 'baixa' else ('=' if m.tipo == 'contagem' else '+') }}{{ fmt(m.qtd) }}{% if m.projeto is not none and m.projeto != m.qtd %} <span class="meta">(projeto {{ fmt(m.projeto) }})</span>{% endif %}</td>
+    <td>{{ m.peca }}{{ ' · ' if m.peca and m.obra }}{{ m.obra }}</td><td>{{ m.quem }}</td><td class="meta">{{ m.obs }}</td></tr>{% endfor %}
+</table>{% else %}<p class="meta">Nenhum movimento ainda.</p>{% endif %}
+{% endblock %}

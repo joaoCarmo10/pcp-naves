@@ -23,6 +23,7 @@ MODULOS = {
     "qualidade": ("Qualidade (rejeições do Plannix)", ("/qualidade",)),
     "planejar": ("Planejar", ("/planejar",)),
     "armacao": ("Armação", ("/armacao",)),
+    "acessorios": ("Acessórios (estoque e baixas)", ("/acessorios",)),
     "formas": ("Fôrmas e naves", ("/formas",)),
     "quadro": ("Quadro de atividades e notas", ("/quadro",)),
     "importar": ("Importar dados", ("/importar",)),
@@ -33,7 +34,7 @@ PERFIS_PADRAO = {
     "Administrador": {m: "editar" for m in MODULOS},
     "PCP": {**{m: "editar" for m in MODULOS}, "usuarios": "nenhum"},
     "Gerência": {**{m: "ver" for m in MODULOS}, "quadro": "editar", "importar": "nenhum", "usuarios": "nenhum"},
-    "Produção": {**{m: "ver" for m in MODULOS}, "armacao": "editar", "importar": "nenhum", "usuarios": "nenhum"},
+    "Produção": {**{m: "ver" for m in MODULOS}, "armacao": "editar", "acessorios": "editar", "importar": "nenhum", "usuarios": "nenhum"},
     "Logística": {**{m: "nenhum" for m in MODULOS}, "obras": "ver", "qualidade": "ver"},
 }
 

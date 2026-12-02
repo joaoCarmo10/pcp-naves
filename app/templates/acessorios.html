@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block titulo %}Acessórios | PCP Naves{% endblock %}
+{% block corpo %}
+{% include "_acessorios_nav.html" %}
+<div class="kpis" style="margin-bottom:12px">
+  <div class="kpi"><b style="color:#b3261e">{{ r.falta_esta }}</b><span>faltam esta semana ({{ r.semana[0].strftime('%d/%m') }} a {{ r.semana[1].strftime('%d/%m') }})</span></div>
+  <div class="kpi"><b style="color:#8a5a00">{{ r.falta_prox }}</b><span>faltam na próxima ({{ r.prox[0].strftime('%d/%m') }} a {{ r.prox[1].strftime('%d/%m') }})</span></div>
+  <div class="kpi"><b>{{ r.sem_contagem }}</b><span>sem contagem</span></div>
+  <div class="kpi"><b>{{ r.baixas_hoje }}</b><span>baixas hoje</span></div>
+  <div class="kpi"><b style="color:{{ '#8a5a00' if r.desvio and r.desvio > 0.05 else 'inherit' }}">{% if r.desvio is not none %}{{ '%+.0f' % (r.desvio * 100) }}%{% else %}-{% endif %}</b><span>baixado x projeto (30 dias)</span></div>
+  <div class="kpi"><b>{{ r.ultima.strftime('%d/%m') if r.ultima else '-' }}</b><span>última contagem</span></div>
+</div>
+{% if r.sem_contagem and r.sem_contagem == r.linhas|length %}
+<div class="aviso" style="background:#fff8e1;border:1px solid #f0c36d">Nenhum acessório contado ainda: a necessidade já aparece, mas o estoque só vale depois da contagem. <a href="/acessorios/estoque#contagem">Fazer a contagem inicial</a>.</div>
+{% endif %}
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+  <select id="fFam" aria-label="Família" style="width:auto"><option value="">Todas as famílias</option>{% for f in familias %}<option>{{ f }}</option>{% endfor %}</select>
+  <input type="search" id="fBusca" placeholder="Buscar acessório" aria-label="Buscar acessório" style="width:200px">
+  <label class="meta" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="fProb" style="width:auto"> só com falta ou atenção</label>
+  <span class="meta" id="fConta"></span>
+</div>
+{% if r.linhas %}
+<div style="max-width:1180px;border:1px solid var(--linha);border-radius:8px;overflow:auto;max-height:calc(100vh - 330px)">
+<table class="t ac-tab" id="tab" style="margin:0">
+  <thead style="position:sticky;top:0"><tr><th>Acessório</th><th>Família</th><th class="n">Estoque</th>
+    <th class="n" title="Peças a fazer programadas de hoje a sábado">Esta semana</th><th class="n" title="Quadro da próxima semana">Próxima</th>
+    <th class="n" title="Peças ainda não fabricadas das obras ativas, fora das duas semanas">Resto das obras</th><th>Situação</th></tr></thead>
+  <tbody>
+  {% for l in r.linhas %}
+  <tr data-fam="{{ l.a.familia }}" data-cls="{{ l.cls }}" data-txt="{{ l.a.nome|lower }}">
+    <td><a href="/acessorios/item/{{ l.a.id }}">{{ l.a.nome }}</a> <span class="meta">{{ l.a.un }}</span></td><td class="meta">{{ l.a.familia }}</td>
+    <td class="n">{% if l.saldo is not none %}<b>{{ fmt(l.saldo) }}</b>{% else %}<span class="meta" title="sem contagem{{ ': movimentos somam ' ~ fmt(l.saldo_sem_contagem) if l.saldo_sem_contagem is not none }}">-</span>{% endif %}</td>
+    <td class="n" title="{% for ob, q in l.obras_esta|dictsort %}{{ ob }}: {{ fmt(q) }}&#10;{% endfor %}">{{ fmt(l.esta) if l.esta else '-' }}</td>
+    <td class="n">{{ fmt(l.prox) if l.prox else '-' }}</td><td class="n">{{ fmt(l.resto) if l.resto else '-' }}</td>
+    <td><span class="pill {{ l.cls }}">{{ l.sit }}</span></td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<p class="meta">Necessidade pela ficha de cada peça (complementos do Plannix por unidade, itens a mais e ajustes do PCP). Esta semana: programação vigente; próxima: quadro virtual da próxima semana.</p>
+{% else %}<div class="vazio">Nenhum acessório nas peças das obras ativas. Os complementos chegam do Plannix pelo notebook.</div>{% endif %}
+<script>
+(function(){
+  const ls=[...document.querySelectorAll('#tab tbody tr')], fF=document.getElementById('fFam'), fB=document.getElementById('fBusca'), fP=document.getElementById('fProb');
+  function ap(){const q=fB.value.trim().toLowerCase(); let n=0;
+    ls.forEach(l=>{const v=(!fF.value||l.dataset.fam===fF.value)&&(!q||l.dataset.txt.includes(q))&&(!fP.checked||l.dataset.cls==='falta'||l.dataset.cls==='atencao'); l.hidden=!v; n+=v;});
+    document.getElementById('fConta').textContent=n+' acessório(s)';}
+  [fF,fB,fP].forEach(e=>e.addEventListener('input',ap)); ap();
+})();
+</script>
+{% endblock %}

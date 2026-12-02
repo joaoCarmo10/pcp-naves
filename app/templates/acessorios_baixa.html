@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block titulo %}Baixa de acessórios | PCP Naves{% endblock %}
+{% block corpo %}
+{% include "_acessorios_nav.html" %}
+<style>
+  .bx-pecas{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;max-width:1180px}
+  .bx-peca{display:block;background:#fff;border:1px solid var(--linha);border-radius:10px;padding:10px 12px;color:var(--texto)}
+  .bx-peca:hover{border-color:#1f3a5f;text-decoration:none}
+  .bx-peca b{font-size:16px}.bx-peca.feita{opacity:.55}
+  .bx-ok{float:right;font-size:12px;color:#256b35;font-weight:600}
+</style>
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-bottom:10px">
+  <form method="get" style="display:flex;gap:6px;align-items:end">
+    <label class="meta">Dia<input type="date" name="dia" value="{{ dia.isoformat() }}" onchange="this.form.submit()" style="width:auto"></label>
+  </form>
+  <form method="get" style="display:flex;gap:6px;align-items:end">
+    <input type="hidden" name="dia" value="{{ dia.isoformat() }}">
+    <label class="meta">Outra peça<input type="search" name="q" value="{{ q }}" placeholder="Nome ou código" style="width:180px"></label>
+    <button class="sec" type="submit">Buscar</button>
+  </form>
+</div>
+{% if q %}
+<h2>Resultado para "{{ q }}"</h2>
+{% if achadas %}<div class="bx-pecas" style="margin-bottom:16px">{% for p in achadas %}
+  <a class="bx-peca{{ ' feita' if p.fabricada }}" href="/acessorios/baixa/{{ p.codigo }}"><b>{{ p.peca }}</b><div class="meta">{{ p.codigo }} · {{ p.obra.nome }}{{ ' · fabricada' if p.fabricada }}</div></a>{% endfor %}</div>
+{% else %}<p class="meta">Nenhuma peça das obras ativas com esse nome ou código.</p>{% endif %}
+{% endif %}
+<h2>Programadas em {{ dia.strftime('%d/%m') }}</h2>
+{% if pecas %}<div class="bx-pecas">{% for x in pecas %}
+  <a class="bx-peca{{ ' feita' if x.fabricada }}" href="/acessorios/baixa/{{ x.codigo }}">{% if x.baixada %}<span class="bx-ok">✓ baixada</span>{% endif %}<b>{{ x.peca }}</b>{% if x.qtd > 1 %} ×{{ x.qtd }}{% endif %}
+    <div class="meta">{{ x.nave }} · {{ x.forma.split(' - ', 1)[-1] }}</div><div class="meta">{{ x.obra }}{{ ' · fabricada' if x.fabricada }}</div></a>{% endfor %}</div>
+{% else %}<p class="meta">Nenhuma peça programada neste dia.</p>{% endif %}
+
+{% if pode %}
+<h2>Baixa avulsa</h2>
+<form method="post" action="/acessorios/avulsa" class="linha" style="max-width:1180px">
+  <label>Acessório<select name="acessorio_id" required>{% for a in itens %}<option value="{{ a.id }}">{{ a.nome }} ({{ a.un }})</option>{% endfor %}</select></label>
+  <label>Quantidade<input name="qtd" inputmode="decimal" required style="width:110px"></label>
+  <label>Obra / uso<input name="obra" placeholder="ex.: reposição, perda" style="width:180px"></label>
+  <label>Observação<input name="obs" style="width:200px"></label>
+  <button type="submit">Dar baixa</button>
+</form>
+{% endif %}
+
+<h2>Últimas baixas (7 dias)</h2>
+{% if lotes %}
+<table class="t ac-tab" style="max-width:1180px">
+  <tr><th>Quando</th><th>Quem</th><th>Peça / uso</th><th>Acessórios</th><th></th></tr>
+  {% for lote, ms in lotes %}{% set m = ms[0] %}
+  <tr><td style="white-space:nowrap">{{ m.quando.strftime('%d/%m %H:%M') }}</td><td>{{ m.quem }}</td>
+    <td>{% if m.peca %}<a href="/acessorios/baixa/{{ m.codigo }}">{{ m.peca }}</a> <span class="meta">{{ m.codigo }}</span>{% else %}{{ m.obra or 'avulsa' }}{% endif %}{% if m.obs %} <span class="meta">· {{ m.obs }}</span>{% endif %}</td>
+    <td>{% for x in ms %}{{ fmt(x.qtd) }} {{ cat[x.acessorio_id].nome if x.acessorio_id in cat else '?' }}{% if x.projeto is not none and x.qtd != x.projeto %} <span style="color:#8a5a00" title="projeto: {{ fmt(x.projeto) }}">(projeto {{ fmt(x.projeto) }})</span>{% endif %}{{ '; ' if not loop.last }}{% endfor %}</td>
+    <td>{% if pode and m.quando >= hoje0 %}<form method="post" action="/acessorios/lote/{{ lote }}/desfazer" onsubmit="return confirm('Desfazer esta baixa?')"><button class="perigo" style="padding:3px 9px;font-size:12px">Desfazer</button></form>{% endif %}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="meta">Nenhuma baixa nos últimos 7 dias.</p>{% endif %}
+{% endblock %}

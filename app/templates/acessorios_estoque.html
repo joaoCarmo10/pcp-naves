@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block titulo %}Entradas e contagem | PCP Naves{% endblock %}
+{% block corpo %}
+{% include "_acessorios_nav.html" %}
+{% if pode %}
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;max-width:1180px;margin-bottom:16px">
+  <form method="post" action="/acessorios/entrada" class="ac-card">
+    <h2 style="margin-top:0">Entrada (recebimento)</h2>
+    <label class="meta">Acessório<select name="acessorio_id" required>{% for a in cat %}<option value="{{ a.id }}">{{ a.nome }} ({{ a.un }})</option>{% endfor %}</select></label>
+    <div style="display:flex;gap:8px;margin-top:6px"><label class="meta">Quantidade<input name="qtd" inputmode="decimal" required style="width:110px"></label>
+      <label class="meta" style="flex:1">Nota fiscal / fornecedor<input name="obs"></label></div>
+    <button type="submit" style="margin-top:8px">Registrar entrada</button>
+  </form>
+  <form method="post" action="/acessorios/novo" class="ac-card">
+    <h2 style="margin-top:0">Novo acessório</h2>
+    <p class="meta" style="margin-top:0">Os acessórios das peças entram sozinhos (vêm do Plannix). Cadastre aqui só o que não está no projeto.</p>
+    <label class="meta">Nome<input name="nome" required placeholder="ex.: Espaçador circular 3 cm"></label>
+    <div style="display:flex;gap:8px;margin-top:6px"><label class="meta">Família<select name="familia">{% for f in familias %}<option>{{ f }}</option>{% endfor %}</select></label>
+      <label class="meta">Unidade<input name="un" value="un" style="width:80px"></label></div>
+    <button type="submit" class="sec" style="margin-top:8px">Cadastrar</button>
+  </form>
+</div>
+<h2 id="contagem">Contagem</h2>
+<p class="meta" style="margin-top:0">Preencha só o que contou. O valor contado vira o estoque; se for diferente do que o app esperava, a diferença fica no histórico do acessório.</p>
+<form method="post" action="/acessorios/contagem" style="max-width:1180px">
+  <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><input type="search" id="cBusca" placeholder="Buscar acessório" style="width:220px" aria-label="Buscar acessório">
+    <label class="meta" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cUso" checked style="width:auto"> só os usados nas obras ativas</label>
+    <button type="submit" style="margin-left:auto">Salvar contagem</button></div>
+  <div style="border:1px solid var(--linha);border-radius:8px;overflow:auto;max-height:60vh">
+  <table class="t ac-tab" style="margin:0" id="cTab">
+    <thead style="position:sticky;top:0"><tr><th>Acessório</th><th>Família</th><th class="n">Esperado</th><th>Última contagem</th><th class="n">Contado</th></tr></thead>
+    <tbody>{% for a in cat %}{% set s = sal.get(a.id) %}
+    <tr data-uso="{{ 1 if a.id in usados else 0 }}" data-txt="{{ a.nome|lower }}"><td>{{ a.nome }} <span class="meta">{{ a.un }}</span></td><td class="meta">{{ a.familia }}</td>
+      <td class="n">{{ fmt(s.saldo) if s and s.contagem else '-' }}</td><td class="meta">{{ s.contagem.strftime('%d/%m/%Y') if s and s.contagem else 'nunca' }}</td>
+      <td class="n"><input name="c_{{ a.id }}" inputmode="decimal" style="width:90px;text-align:right" aria-label="Contado de {{ a.nome }}"></td></tr>{% endfor %}</tbody>
+  </table></div>
+  <button type="submit" style="margin-top:8px">Salvar contagem</button>
+</form>
+<script>
+(function(){const ls=[...document.querySelectorAll('#cTab tbody tr')], b=document.getElementById('cBusca'), u=document.getElementById('cUso');
+  function ap(){const q=b.value.trim().toLowerCase(); ls.forEach(l=>l.hidden=!((!q||l.dataset.txt.includes(q))&&(!u.checked||l.dataset.uso==='1')));}
+  b.oninput=ap; u.onchange=ap; ap();})();
+</script>
+{% endif %}
+<h2>Últimas entradas e contagens</h2>
+{% if ult %}<table class="t ac-tab" style="max-width:1180px">
+  <tr><th>Quando</th><th>Tipo</th><th>Acessório</th><th class="n">Quantidade</th><th>Quem</th><th>Obs.</th></tr>
+  {% for m in ult %}<tr><td>{{ m.quando.strftime('%d/%m %H:%M') }}</td><td>{{ TIPOS[m.tipo] }}</td><td><a href="/acessorios/item/{{ m.acessorio_id }}">{{ cmap[m.acessorio_id].nome if m.acessorio_id in cmap else '?' }}</a></td>
+    <td class="n">{{ fmt(m.qtd) }}</td><td>{{ m.quem }}</td><td class="meta">{{ m.obs }}</td></tr>{% endfor %}
+</table>{% else %}<p class="meta">Nada registrado ainda.</p>{% endif %}
+{% endblock %}
