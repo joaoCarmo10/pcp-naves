@@ -1897,7 +1897,8 @@ def test_rejeicoes_da_qualidade(cliente, tmp_path):
     assert "atualização 15" in cliente.get(f"/obras/{o.id}").text
     cab = "Código\tObra\tPeça\tOrigem\tEtapa\tData\tLiberada\tData liberada\tStatus\tItem\tObservação"
     linhas = [cab,
-              "1003\t9999\tP1\tFB\tCONCRETAGEM\t2026-11-20 10:00\t0\t\t\t\t",
+              "1003\t9999\tP1\tFB\tCONCRETAGEM\t2026-11-20 10:00\t0\t\t1\t\t",
+              "1003\t9999\tP1\tFB\tCONCRETAGEM\t1900-01-01 00:00\t1\t2026-11-20 15:00\t\t\t",
               "1004\t9999\tP2\tFB\tARMACAO\t2026-11-18 08:00\t1\t2026-11-18 15:00\t\t\t",
               "1004\t9999\tP2\tITEM\tVerificação de armação\t2026-11-18 08:00\t0\t\tR/A\tCobrimento\tespaçador faltando",
               "1001\t9999\tVR1\tRECUSA\tPECA\t2026-11-10 00:00\t0\t\tR\t199999\tpode reaproveitar",
@@ -1905,7 +1906,7 @@ def test_rejeicoes_da_qualidade(cliente, tmp_path):
               "\t\t\tVALOR\tITEM.STATUSA\t\t\t\tA\t3400\t"]
     corpo = gzip.compress(("\n".join(linhas) + "\n").encode("latin-1"))
     r = cliente.post("/api/qualidade", content=corpo, headers={"Authorization": "Bearer tk", "Content-Encoding": "gzip"}).json()
-    assert r == {"ok": True, "eventos": 4, "pecas": 3}
+    assert r == {"ok": True, "eventos": 5, "pecas": 3}
     from app import qualidade as ql
     pp = ql.por_peca(SessionLocal(), o.id)
     assert pp["1003"]["aberta"] and not pp["1004"]["aberta"] and pp["1001"]["aberta"]
@@ -1914,19 +1915,19 @@ def test_rejeicoes_da_qualidade(cliente, tmp_path):
     assert "<b style=\"color:#c62828\">2</b> / 3" in h          # na planta: 2 em aberto de 3 rejeitadas
     assert f"/qualidade?obra={o.id}&planta={pid}" in h
     hq = cliente.get("/qualidade").text
-    assert "espaçador faltando" in hq and "código novo 199999" in hq and f"/plantas/{pid}/montagem#c=1003" in hq
+    dados = {r[1]: r for r in json.loads(hq.split("const D=")[1].split(", NOMES=")[0])}
     # steps: P1 rejeitada na concretagem (em aberto); P2 armação liberada; VR1 recusada com código novo
-    lin = {m.group(1): m.group(0) for m in re.finditer(r'data-txt="(\w+) [^"]*">.*?rq-sit (\w+)', hq, re.S)}
-    assert 'rq-sit aberta' in lin["p1"] and 'rq-sit liberada' in lin["p2"] and 'rq-sit substituida' in lin["vr1"]
-    assert 'class="rj" data-passo="3"' in lin["p1"] and 'class="lb" data-passo="1"' in lin["p2"]
-    from app import qualidade as ql2
-    assert [r["st"] for r in ql2.linhas(SessionLocal(), o.id) if r["peca"] == "P2"] == [["ok", "lb", "nf", "nf", "nf", "nf"]]
+    assert dados["P1"][7] == "aberta" and dados["P1"][6][3] == "r" and dados["P1"][4] == [pid]
+    assert dados["P2"][7] == "liberada" and dados["P2"][6] == "olnnnnn" and dados["VR1"][7] == "substituida" and dados["VR1"][8] == "199999"
+    ev = cliente.get("/qualidade/peca/1004").json()["eventos"]
+    assert any("espaçador faltando" in e["texto"] and e["etapa"] == "Armação" for e in ev)
+    assert "1900" not in json.dumps(cliente.get("/qualidade/peca/1003").json())
     hm = cliente.get(f"/plantas/{pid}/montagem").text
     dados = json.loads(hm.split("const M=")[1].split(", PODE=")[0])
     assert {m["p"]: m["rej"] for m in dados} == {"P1": 2, "P2": 1, "VR1": 2}
     assert "Rejeitadas pela qualidade <b>3</b>" in hm
     hi = cliente.get("/importar").text
-    assert "4 registros em 3 peças" in hi and "ITEM.STATUSA" in hi and "A (3400)" in hi
+    assert "5 registros em 3 peças" in hi and "ITEM.STATUSA" in hi and "A (3400)" in hi
     e = cliente.post("/api/qualidade/erro", content=gzip.compress(json.dumps({"erro": "Timeout expired", "colunas": "x"}).encode()),
                      headers={"Authorization": "Bearer tk", "Content-Encoding": "gzip"})
     assert e.json()["ok"] and "Timeout expired" in cliente.get("/importar").text

@@ -1,11 +1,8 @@
 {% extends "base.html" %}
 {% block titulo %}Qualidade | PCP Naves{% endblock %}
 {% block corpo %}
-<h1>Qualidade</h1>
-<p class="sub">Peças das obras ativas rejeitadas pela qualidade no Plannix: apontamento recusado, ficha ou item de verificação reprovado e peça recusada com código novo.{% if qual_b %} Lido do banco em {{ qual_b.quando }}.{% endif %}</p>
-{% if rq %}
 <style>
-  .rq{max-width:1180px}
+  .rq{max-width:1240px}
   .rq-kpis{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 10px}
   .rq-kpi{background:#fff;border:1px solid var(--linha);border-radius:8px;padding:8px 14px;min-width:170px;text-align:left;color:var(--texto);cursor:pointer}
   .rq-kpi:hover{border-color:#999}.rq-kpi.on{border-color:#111;box-shadow:inset 0 0 0 1px #111}
@@ -15,8 +12,9 @@
   .rq-filtros .seg button{border:0;border-right:1px solid var(--linha);border-radius:0;background:#fff;color:var(--texto);padding:5px 10px;font-size:13px}
   .rq-filtros .seg button:last-child{border-right:0}.rq-filtros .seg button.on{background:#1f3a5f;color:#fff}
   .rq-filtros select,.rq-filtros input{width:auto;padding:5px 8px;font-size:13px}
-  .rq-grid{display:grid;grid-template-columns:170px repeat(6,minmax(54px,1fr)) 150px;align-items:center}
-  .rq-cab{font-size:11px;color:var(--suave);padding:6px 8px;border-bottom:1px solid var(--linha);position:sticky;top:0;background:#f7f8fa;z-index:1}
+  .rq-caixa{border:1px solid var(--linha);border-radius:8px;background:#fff;max-height:calc(100vh - 290px);min-height:300px;overflow:auto}
+  .rq-grid{display:grid;grid-template-columns:180px repeat(7,minmax(52px,1fr)) 150px;align-items:center}
+  .rq-cab{font-size:11px;color:var(--suave);padding:6px 8px;border-bottom:1px solid var(--linha);position:sticky;top:0;background:#f7f8fa;z-index:2}
   .rq-cab>span{text-align:center}.rq-cab>span:first-child,.rq-cab>span:last-child{text-align:left}
   .rq-cab>span.col{color:#111;font-weight:600}
   .rq-lin{border-bottom:1px solid #eef0f3}
@@ -24,128 +22,133 @@
   .rq-lin.aberta-det>.rq-grid{background:#f2f5fa}
   .rq-st{position:relative;display:flex;justify-content:center}
   .rq-st::before{content:"";position:absolute;top:50%;left:0;right:0;height:2px;background:#d5d9e0;z-index:0}
-  .rq-st:nth-child(2)::before{left:50%}.rq-st:nth-child(7)::before{right:50%}
+  .rq-st:nth-child(2)::before{left:50%}.rq-st:nth-child(8)::before{right:50%}
   .rq-st button{position:relative;z-index:1;width:24px;height:24px;border-radius:50%;padding:0;font-size:13px;line-height:1;display:flex;align-items:center;justify-content:center;border:2px solid transparent}
-  .rq-st button.ok{background:#e4e7ec;border-color:#c5cad3;cursor:default}
-  .rq-st button.nf{background:#fff;border:2px dashed #c5cad3;cursor:default}
-  .rq-st button.rj{background:#c62828;color:#fff}
-  .rq-st button.lb{background:#3b8a2e;color:#fff}
-  .rq-st button.rj:hover,.rq-st button.lb:hover{transform:scale(1.15)}
+  .rq-st button.o{background:#e4e7ec;border-color:#c5cad3;cursor:default}
+  .rq-st button.n{background:#fff;border:2px dashed #c5cad3;cursor:default}
+  .rq-st button.r{background:#c62828;color:#fff}
+  .rq-st button.l{background:#3b8a2e;color:#fff}
+  .rq-st button.r:hover,.rq-st button.l:hover{transform:scale(1.15)}
   .rq-sit{font-size:13px;font-weight:600}.rq-sit.aberta{color:#c62828}.rq-sit.liberada{color:#3b8a2e}.rq-sit.substituida{color:#7a4a00}
   .rq-sit small{display:block;font-weight:400;color:var(--suave);font-size:11px}
-  .rq-det{display:none;padding:4px 8px 12px 178px}
-  .rq-lin.aberta-det .rq-det{display:block}
+  .rq-det{padding:4px 8px 12px 188px}
   .rq-ev{display:flex;gap:8px;align-items:baseline;font-size:13px;padding:3px 6px;border-radius:6px}
   .rq-ev i{flex:none;width:9px;height:9px;border-radius:50%;display:inline-block;transform:translateY(1px)}
   .rq-ev.dest{background:#fff3cd}
-  .rq-acoes{display:flex;gap:12px;margin-top:6px;font-size:13px}
+  .rq-acoes{display:flex;gap:14px;margin-top:6px;font-size:13px;flex-wrap:wrap}
   .rq-vazio{padding:18px;text-align:center;color:var(--suave)}
   .rq-leg{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--suave);margin-top:8px}
   .rq-leg i{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-2px;margin-right:4px}
-  @media (max-width:900px){.rq-grid{grid-template-columns:110px repeat(6,minmax(30px,1fr)) 90px}.rq-det{padding-left:8px}.rq-cab>span:not(:first-child):not(:last-child){font-size:9px}}
+  @media (max-width:900px){.rq-grid{grid-template-columns:110px repeat(7,minmax(28px,1fr)) 90px}.rq-det{padding-left:8px}.rq-cab>span:not(:first-child):not(:last-child){font-size:9px}}
 </style>
-<div class="rq" id="rq">
+<h1>Qualidade</h1>
+<p class="sub">Peças rejeitadas pela qualidade no Plannix: apontamento recusado, item não conforme na ficha de verificação e peça recusada com código novo.{% if qual_b %} Lido do banco em {{ qual_b.quando }}.{% endif %}</p>
+{% if dados %}
+<div class="rq">
   <div class="rq-kpis">
     <button type="button" class="rq-kpi" data-fsit="aberta"><b style="color:#c62828" data-cnt="aberta"></b><span>em aberto</span></button>
-    <button type="button" class="rq-kpi" data-fsit="liberada"><b style="color:#3b8a2e" data-cnt="liberada"></b><span>liberadas após retrabalho</span></button>
+    <button type="button" class="rq-kpi" data-fsit="liberada"><b style="color:#3b8a2e" data-cnt="liberada"></b><span>liberadas após tratamento</span></button>
     <button type="button" class="rq-kpi" data-fsit="substituida"><b style="color:#7a4a00" data-cnt="substituida"></b><span>recusadas com código novo</span></button>
     <button type="button" class="rq-kpi" data-fpasso="" id="rqMaxPasso"><b><span id="rqMaxNome"></span> <span style="display:inline;font-size:14px" id="rqMaxN"></span></b><span>etapa com mais peças rejeitadas</span></button>
   </div>
   <div class="rq-filtros" role="search">
     <div class="seg" role="group" aria-label="Situação">
-      <button type="button" data-sit="" class="on">Todas <span data-cnt="todas"></span></button>
+      <button type="button" data-sit="">Todas <span data-cnt="todas"></span></button>
       <button type="button" data-sit="aberta">Em aberto <span data-cnt="aberta"></span></button>
       <button type="button" data-sit="liberada">Liberadas <span data-cnt="liberada"></span></button>
       <button type="button" data-sit="substituida">Código novo <span data-cnt="substituida"></span></button>
     </div>
     {% if obras|length > 1 %}<select id="rqObra" aria-label="Obra"><option value="">Todas as obras</option>{% for ob in obras %}<option value="{{ ob.id }}">{{ ob.nome }} ({{ ob.n }})</option>{% endfor %}</select>{% endif %}
     <select id="rqPasso" aria-label="Etapa"><option value="">Todas as etapas</option>{% for e in PASSOS %}<option value="{{ loop.index0 }}" data-nome="{{ e }}">{{ e }}</option>{% endfor %}</select>
-    {% if plantas %}<select id="rqPlanta" aria-label="Planta"><option value="">Todas as plantas</option>{% for x in plantas %}<option value="{{ x.id }}" data-obra="{{ x.obra }}">{{ x.nome }} ({{ x.n }})</option>{% endfor %}</select>{% endif %}
+    <select id="rqPlanta" aria-label="Planta"{% if not plantas %} hidden{% endif %}><option value="">Todas as plantas</option>{% for x in plantas %}<option value="{{ x.id }}" data-obra="{{ x.obra }}">{{ x.nome }} ({{ x.n }})</option>{% endfor %}</select>
     <input type="search" id="rqBusca" placeholder="Peça ou código" aria-label="Buscar peça ou código" style="width:150px">
     <span class="meta" id="rqConta" aria-live="polite"></span>
     <a href="/qualidade" id="rqLimpar" class="meta" hidden>limpar filtros</a>
   </div>
-  <div style="border:1px solid var(--linha);border-radius:8px;background:#fff;max-height:620px;overflow:auto">
+  <div class="rq-caixa" id="rqCaixa">
     <div class="rq-grid rq-cab"><span>Peça</span>{% for e in PASSOS %}<span data-col="{{ loop.index0 }}">{{ e }}</span>{% endfor %}<span>Situação</span></div>
-    <div id="rqLista">
-    {% for r in rq %}
-      <div class="rq-lin" data-obra="{{ r.obra_id }}" data-sit="{{ r.sit }}" data-passos="{% for s in r.st %}{% if s in ('rj', 'lb') %}{{ loop.index0 }} {% endif %}{% endfor %}" data-plantas="{% for pid, t in r.plantas %}{{ pid }} {% endfor %}" data-txt="{{ (r.peca ~ ' ' ~ r.codigo)|lower }}">
-        <div class="rq-grid" role="button" tabindex="0" aria-expanded="false">
-          <div><b>{{ r.peca }}</b><div class="meta" style="font-size:11px">{{ r.codigo }}{% if obras|length > 1 %} · {{ r.obra }}{% endif %}{% if r.plantas %} · {{ r.plantas[0][1] }}{% endif %}</div></div>
-          {% for s in r.st %}{% set rot = {'rj': 'rejeitada, em aberto', 'lb': 'rejeitada e liberada depois', 'ok': 'feita sem rejeição', 'nf': 'ainda não feita'}[s] %}
-          <div class="rq-st"><button type="button" class="{{ s }}" data-passo="{{ loop.index0 }}" title="{{ PASSOS[loop.index0] }}: {{ rot }}" aria-label="{{ PASSOS[loop.index0] }}: {{ rot }}"{% if s in ('ok', 'nf') %} tabindex="-1"{% endif %}>{% if s == 'rj' %}✕{% elif s == 'lb' %}✓{% endif %}</button></div>{% endfor %}
-          <div class="rq-sit {{ r.sit }}">{{ {'aberta': 'Em aberto', 'liberada': 'Liberada', 'substituida': 'Recusada'}[r.sit] }}<small>{% if r.sit == 'substituida' %}código novo {{ r.novo }}{% elif r.ultima %}última em {{ r.ultima.strftime('%d/%m/%Y') }}{% endif %}</small></div>
-        </div>
-        <div class="rq-det">
-          {% for e in r.eventos %}<div class="rq-ev" data-passo="{{ e.passo if e.passo is not none else '' }}"><i style="background:{{ '#3b8a2e' if e.liberada else '#c62828' }}"></i>
-            <span><b>{{ e.etapa }}</b> · {{ e.data or 'sem data' }} · {% if e.liberada %}<span style="color:#3b8a2e">liberada{{ ' em ' ~ e.data_lib if e.data_lib }}</span>{% else %}<span style="color:#c62828">em aberto</span>{% endif %}
-            {% if e.texto %} · {{ e.texto }}{% endif %} <span class="meta">({{ e.fonte }})</span></span></div>{% endfor %}
-          <div class="rq-acoes">{% for pid, t in r.plantas %}<a href="/plantas/{{ pid }}/montagem#c={{ r.codigo }}">Ver na planta {{ t }}</a>{% endfor %}<a href="/ficha/{{ r.codigo }}">Ficha de fabricação</a></div>
-        </div>
-      </div>
-    {% endfor %}
-    </div>
+    <div id="rqLista"></div>
     <div class="rq-vazio" id="rqVazio" hidden>Nenhuma peça com esses filtros. <a href="/qualidade" data-limpar>Limpar filtros</a></div>
     <div style="text-align:center;padding:8px" id="rqMaisBox" hidden><button type="button" class="sec" id="rqMais"></button></div>
   </div>
   <div class="rq-leg"><span><i style="background:#c62828"></i>rejeitada, em aberto</span><span><i style="background:#3b8a2e"></i>rejeitada e liberada depois</span>
     <span><i style="background:#e4e7ec;border:2px solid #c5cad3"></i>feita sem rejeição</span><span><i style="background:#fff;border:2px dashed #c5cad3"></i>ainda não feita</span>
-    <span>Clique na linha ou num step vermelho/verde para ver o que foi apontado.</span></div>
+    <span>Clique na linha, ou num step vermelho ou verde, para ver o que foi apontado.</span></div>
 </div>
 <script>
 (function(){
-  const PAG=40, linhas=[...document.querySelectorAll('#rqLista .rq-lin')];
+  // [código, peça, obra, nome da obra, [plantas], 1ª planta, steps (r/l/o/n), situação, código novo, última data]
+  const D={{ dados|tojson }}, NOMES={{ PASSOS|tojson }}, VARIAS={{ 'true' if obras|length > 1 else 'false' }}, PAG=50;
+  const ROT={r:'rejeitada, em aberto',l:'rejeitada e liberada depois',o:'feita sem rejeição',n:'ainda não feita'};
+  const SIT={aberta:'Em aberto',liberada:'Liberada',substituida:'Recusada'};
   const qs=new URLSearchParams(location.search);
-  const f={obra:qs.get('obra')||'',sit:qs.get('sit')||'',passo:qs.get('passo')||'',planta:qs.get('planta')||'',q:''}; let limite=PAG;
-  const sO=document.getElementById('rqObra');
-  const segs=[...document.querySelectorAll('.rq-filtros [data-sit]')], kpis=[...document.querySelectorAll('.rq-kpi')];
-  const sP=document.getElementById('rqPasso'), sPl=document.getElementById('rqPlanta'), busca=document.getElementById('rqBusca');
-  const NOMES={{ PASSOS|tojson }};
-  function contar(){   // números dos cartões e filtros seguem obra, planta e busca (não a situação/etapa escolhida)
-    const base=linhas.filter(l=>(!f.obra||l.dataset.obra===f.obra)&&(!f.planta||l.dataset.plantas.split(' ').includes(f.planta))&&(!f.q||l.dataset.txt.includes(f.q)));
-    const c={todas:base.length,aberta:0,liberada:0,substituida:0}, ps=[0,0,0,0,0,0];
-    base.forEach(l=>{c[l.dataset.sit]++; l.dataset.passos.trim().split(' ').filter(Boolean).forEach(i=>ps[+i]++);});
+  const f={obra:qs.get('obra')||'',sit:qs.get('sit')||'',passo:qs.get('passo')||'',planta:qs.get('planta')||'',q:''};
+  let limite=PAG, vis=[];
+  const $=id=>document.getElementById(id), lista=$('rqLista'), sO=$('rqObra'), sP=$('rqPasso'), sPl=$('rqPlanta'), busca=$('rqBusca');
+  const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const rej=r=>[...r[6]].map((c,i)=>(c==='r'||c==='l')?i:-1).filter(i=>i>=0);
+  const base=r=>(!f.obra||String(r[2])===f.obra)&&(!f.planta||r[4].map(String).includes(f.planta))&&(!f.q||(r[1]+' '+r[0]).toLowerCase().includes(f.q));
+  function contar(){   // números seguem obra, planta e busca (não a situação ou etapa escolhida)
+    const b=D.filter(base), c={todas:b.length,aberta:0,liberada:0,substituida:0}, ps=NOMES.map(()=>0);
+    b.forEach(r=>{c[r[7]]++; rej(r).forEach(i=>ps[i]++);});
     document.querySelectorAll('[data-cnt]').forEach(e=>e.textContent=c[e.dataset.cnt]);
     document.querySelectorAll('.rq-kpi[data-fsit="substituida"], .seg [data-sit="substituida"]').forEach(e=>e.hidden=!c.substituida&&f.sit!=='substituida');
     [...sP.options].forEach(o=>{if(!o.value)return; o.textContent=`${o.dataset.nome} (${ps[+o.value]})`; o.hidden=!ps[+o.value]&&o.value!==f.passo;});
-    const mx=ps.indexOf(Math.max(...ps)), k=document.getElementById('rqMaxPasso');
-    k.hidden=!ps[mx]; k.dataset.fpasso=String(mx); document.getElementById('rqMaxNome').textContent=NOMES[mx]; document.getElementById('rqMaxN').textContent=ps[mx];
+    const mx=ps.indexOf(Math.max(...ps)), k=$('rqMaxPasso');
+    k.hidden=!ps[mx]; k.dataset.fpasso=String(mx); $('rqMaxNome').textContent=NOMES[mx]; $('rqMaxN').textContent=ps[mx];
+  }
+  function linha(r){
+    const el=document.createElement('div'); el.className='rq-lin'; el.dataset.cod=r[0];
+    const sub=[esc(r[0]), VARIAS?esc(r[3]):'', r[5]?esc(r[5]):''].filter(Boolean).join(' · ');
+    el.innerHTML=`<div class="rq-grid" role="button" tabindex="0" aria-expanded="false">
+      <div><b>${esc(r[1])}</b><div class="meta" style="font-size:11px">${sub}</div></div>
+      ${[...r[6]].map((c,i)=>`<div class="rq-st"><button type="button" class="${c}" data-passo="${i}" title="${NOMES[i]}: ${ROT[c]}" aria-label="${NOMES[i]}: ${ROT[c]}"${'on'.includes(c)?' tabindex="-1"':''}>${c==='r'?'✕':c==='l'?'✓':''}</button></div>`).join('')}
+      <div class="rq-sit ${r[7]}">${SIT[r[7]]}<small>${r[7]==='substituida'?'código novo '+esc(r[8]):(r[9]?'última em '+r[9]:'')}</small></div></div>`;
+    const g=el.firstElementChild;
+    g.addEventListener('click',e=>{const b=e.target.closest('button[data-passo]'); abrir(el,r,b&&'rl'.includes(b.className)?b.dataset.passo:'');});
+    g.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target===g){e.preventDefault(); abrir(el,r,'');}});
+    return el;
+  }
+  async function abrir(el,r,passo){
+    const g=el.firstElementChild; let det=el.querySelector('.rq-det');
+    if(det&&(!passo||el.dataset.dest===passo)){det.remove(); el.classList.remove('aberta-det'); el.dataset.dest=''; g.setAttribute('aria-expanded','false'); return;}
+    el.classList.add('aberta-det'); g.setAttribute('aria-expanded','true'); el.dataset.dest=passo;
+    if(!det){det=document.createElement('div'); det.className='rq-det'; det.innerHTML='<span class="meta">carregando…</span>'; el.appendChild(det);
+      try{const j=await fetch('/qualidade/peca/'+encodeURIComponent(r[0]),{headers:{Accept:'application/json'}}).then(x=>x.json());
+        det.innerHTML=(j.eventos.map(e=>`<div class="rq-ev" data-passo="${e.passo??''}"><i style="background:${e.liberada?'#3b8a2e':'#c62828'}"></i><span><b>${esc(e.etapa)}</b> · ${e.data||'sem data'} · ${e.liberada?`<span style="color:#3b8a2e">liberada${e.data_lib?' em '+e.data_lib:''}</span>`:'<span style="color:#c62828">em aberto</span>'}${e.texto?' · '+esc(e.texto):''} <span class="meta">(${esc(e.fonte)}${e.ficha?': '+esc(e.ficha):''})</span></span></div>`).join('')||'<span class="meta">Sem detalhes.</span>')
+          +`<div class="rq-acoes">${r[4].map((pid,k)=>`<a href="/plantas/${pid}/montagem#c=${r[0]}">Ver na planta</a>`).slice(0,1).join('')}<a href="/ficha/${encodeURIComponent(r[0])}">Ficha de fabricação</a></div>`;
+      }catch(e){det.innerHTML='<span class="meta" style="color:#c62828">Não consegui carregar o detalhe. Tente de novo.</span>';}}
+    det.querySelectorAll('.rq-ev').forEach(e=>e.classList.toggle('dest',!!passo&&e.dataset.passo===passo));
+  }
+  function render(){
+    lista.innerHTML=''; const frag=document.createDocumentFragment(); vis.slice(0,limite).forEach(r=>frag.appendChild(linha(r))); lista.appendChild(frag);
+    $('rqVazio').hidden=vis.length>0; $('rqMaisBox').hidden=vis.length<=limite;
+    $('rqMais').textContent=`Mostrar mais ${Math.min(PAG,vis.length-limite)} (faltam ${vis.length-limite})`;
   }
   function aplicar(){
     contar();
-    const vis=linhas.filter(l=>(!f.obra||l.dataset.obra===f.obra)&&(!f.sit||l.dataset.sit===f.sit)&&(!f.passo||l.dataset.passos.split(' ').includes(f.passo))
-      &&(!f.planta||l.dataset.plantas.split(' ').includes(f.planta))&&(!f.q||l.dataset.txt.includes(f.q)));
-    linhas.forEach(l=>l.hidden=true); vis.slice(0,limite).forEach(l=>l.hidden=false);
-    document.getElementById('rqVazio').hidden=vis.length>0;
-    const mb=document.getElementById('rqMaisBox'); mb.hidden=vis.length<=limite; document.getElementById('rqMais').textContent=`Mostrar mais ${Math.min(PAG,vis.length-limite)} de ${vis.length-limite}`;
-    document.getElementById('rqConta').textContent=`${vis.length} peça${vis.length===1?'':'s'}`;
-    const ativo=f.obra||f.sit||f.passo||f.planta||f.q; document.getElementById('rqLimpar').hidden=!ativo;
-    segs.forEach(b=>b.classList.toggle('on',b.dataset.sit===f.sit));
-    kpis.forEach(k=>k.classList.toggle('on',(k.dataset.fsit&&k.dataset.fsit===f.sit)||(k.dataset.fpasso!==undefined&&k.dataset.fpasso===f.passo)));
+    vis=D.filter(r=>base(r)&&(!f.sit||r[7]===f.sit)&&(!f.passo||rej(r).includes(+f.passo)));
+    limite=PAG; render();
+    $('rqConta').textContent=`${vis.length} peça${vis.length===1?'':'s'}`;
+    $('rqLimpar').hidden=!(f.obra||f.sit||f.passo||f.planta||f.q);
+    document.querySelectorAll('.seg [data-sit]').forEach(b=>b.classList.toggle('on',b.dataset.sit===f.sit));
+    document.querySelectorAll('.rq-kpi').forEach(k=>k.classList.toggle('on',(k.dataset.fsit&&k.dataset.fsit===f.sit)||(!k.dataset.fsit&&k.dataset.fpasso===f.passo)));
     document.querySelectorAll('.rq-cab [data-col]').forEach(c=>c.classList.toggle('col',c.dataset.col===f.passo));
     sP.value=f.passo; if(sO)sO.value=f.obra;
-    if(sPl){[...sPl.options].forEach(o=>o.hidden=!!(o.value&&f.obra&&o.dataset.obra!==f.obra)); sPl.value=f.planta;}
-    const u=new URLSearchParams(); ['obra','sit','passo','planta'].forEach(k=>{if(f[k])u.set(k,f[k]);}); history.replaceState(null,'',location.pathname+(u.toString()?'?'+u:''));
+    [...sPl.options].forEach(o=>o.hidden=!!(o.value&&f.obra&&o.dataset.obra!==f.obra)); sPl.value=f.planta;
+    const u=new URLSearchParams(); ['obra','sit','passo','planta'].forEach(k=>{if(f[k])u.set(k,f[k]);});
+    history.replaceState(null,'',location.pathname+(u.toString()?'?'+u:''));
+    $('rqCaixa').scrollTop=0;
   }
-  function set(k,v){f[k]=v; limite=PAG; aplicar();}
-  function limpar(){Object.keys(f).forEach(k=>f[k]=''); busca.value=''; limite=PAG; aplicar();}
-  segs.forEach(b=>b.onclick=()=>set('sit',b.dataset.sit));
-  kpis.forEach(k=>k.onclick=()=>{ if(k.dataset.fsit) set('sit',f.sit===k.dataset.fsit?'':k.dataset.fsit); else set('passo',f.passo===k.dataset.fpasso?'':k.dataset.fpasso); });
-  sP.onchange=()=>set('passo',sP.value); if(sO) sO.onchange=()=>{f.planta=''; set('obra',sO.value);}; if(sPl) sPl.onchange=()=>set('planta',sPl.value);
-  busca.oninput=()=>set('q',busca.value.trim().toLowerCase());
-  document.getElementById('rqLimpar').onclick=e=>{e.preventDefault(); limpar();};
-  document.querySelector('[data-limpar]').onclick=e=>{e.preventDefault(); limpar();};
-  document.getElementById('rqMais').onclick=()=>{limite+=PAG; aplicar();};
-  function abrir(l,passo){
-    const g=l.querySelector('.rq-grid'), ab=l.classList.contains('aberta-det');
-    if(passo===undefined||(ab&&l.dataset.dest===passo)){ l.classList.toggle('aberta-det'); l.dataset.dest=''; }
-    else { l.classList.add('aberta-det'); l.dataset.dest=passo; }
-    l.querySelectorAll('.rq-ev').forEach(e=>e.classList.toggle('dest',!!l.dataset.dest&&e.dataset.passo===l.dataset.dest));
-    g.setAttribute('aria-expanded',l.classList.contains('aberta-det'));
-  }
-  linhas.forEach(l=>{const g=l.querySelector('.rq-grid');
-    g.addEventListener('click',e=>{const b=e.target.closest('button[data-passo]'); if(b&&!(b.classList.contains('rj')||b.classList.contains('lb')))return abrir(l); abrir(l,b?b.dataset.passo:undefined);});
-    g.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target===g){e.preventDefault(); abrir(l);}});});
+  const set=(k,v)=>{f[k]=v; aplicar();};
+  function limpar(e){if(e)e.preventDefault(); Object.keys(f).forEach(k=>f[k]=''); busca.value=''; aplicar();}
+  document.querySelectorAll('.seg [data-sit]').forEach(b=>b.onclick=()=>set('sit',b.dataset.sit));
+  document.querySelectorAll('.rq-kpi').forEach(k=>k.onclick=()=>k.dataset.fsit?set('sit',f.sit===k.dataset.fsit?'':k.dataset.fsit):set('passo',f.passo===k.dataset.fpasso?'':k.dataset.fpasso));
+  sP.onchange=()=>set('passo',sP.value); sPl.onchange=()=>set('planta',sPl.value);
+  if(sO) sO.onchange=()=>{f.planta=''; set('obra',sO.value);};
+  let tb; busca.oninput=()=>{clearTimeout(tb); tb=setTimeout(()=>set('q',busca.value.trim().toLowerCase()),150);};
+  $('rqLimpar').onclick=limpar; document.querySelector('[data-limpar]').onclick=limpar;
+  $('rqMais').onclick=()=>{limite+=PAG; render();};
   aplicar();
 })();
 </script>

@@ -890,6 +890,12 @@ def _linhas_qualidade(db: Session, o: Obra, rej: dict) -> list[dict]:
     return rq
 
 
+@app.get("/qualidade/peca/{codigo}")
+def qualidade_peca(codigo: str, db: Session = Depends(get_db)):
+    from . import qualidade as ql
+    return {"eventos": ql.detalhe(db, codigo[:30])}
+
+
 @app.get("/qualidade", response_class=HTMLResponse)
 def qualidade_ver(request: Request, db: Session = Depends(get_db)):
     """Módulo Qualidade: peças rejeitadas de todas as obras, com as etapas em steps e filtros."""
@@ -910,7 +916,10 @@ def qualidade_ver(request: Request, db: Session = Depends(get_db)):
                 pls.append({"id": p.id, "obra": o.id, "nome": (f"{o.nome} · " if len(obras) > 1 else "") + p.titulo, "n": cont[p.id]})
     ordem = {"aberta": 0, "substituida": 1, "liberada": 2}
     rq.sort(key=lambda r: (ordem[r["sit"]], -(r["ultima"].toordinal() if r["ultima"] else 0), r["peca"]))
-    return tpl.TemplateResponse(request, "qualidade.html", {"rq": rq, "obras": ob, "plantas": pls, "PASSOS": ql.PASSOS,
+    dados = [[r["codigo"], r["peca"], r["obra_id"], r["obra"], [pid for pid, _ in r["plantas"]], r["plantas"][0][1] if r["plantas"] else "",
+              "".join({"rj": "r", "lb": "l", "ok": "o", "nf": "n"}[x] for x in r["st"]), r["sit"], r["novo"],
+              r["ultima"].strftime("%d/%m/%Y") if r["ultima"] else ""] for r in rq]
+    return tpl.TemplateResponse(request, "qualidade.html", {"rq": rq, "dados": dados, "obras": ob, "plantas": pls, "PASSOS": ql.PASSOS,
                                                             "qual_b": json.loads(_cfg(db, "qualidade_banco") or "null"), "base": ultima_base(db)})
 
 
@@ -936,7 +945,7 @@ def obra(request: Request, obra_id: int, db: Session = Depends(get_db)):
     return tpl.TemplateResponse(request, "obra.html", {"o": o, "r": resumo(st), "prod": por_produto(st), "plantas": pl,
                                                        "base": ultima_base(db), "fora": fora, "fun": mt.funil(db, o.id),
                                                        "rq": rq, "PASSOS": ql.PASSOS,
-                                                       "rq_passo": [sum(1 for r in rq if r["st"][i] in ("rj", "lb")) for i in range(6)], "qual_ok": bool(_cfg(db, "qualidade_banco"))})
+                                                       "rq_passo": [sum(1 for r in rq if r["st"][i] in ("rj", "lb")) for i in range(len(ql.PASSOS))], "qual_ok": bool(_cfg(db, "qualidade_banco"))})
 
 
 @app.post("/obras/{obra_id}")

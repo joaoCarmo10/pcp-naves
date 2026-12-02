@@ -7,7 +7,7 @@
 --   RECUSA  peça recusada que ganhou código novo (PJREGPROJETO.NOVOCODIGORECUSA)
 --   VALOR   resumo dos valores de status que existem no banco (para o app conferir o que é reprovação)
 -- {SIGLAS} é trocado pelo script pela lista das obras ativas no app.
--- Versão 1 (02/12).
+-- Versão 2 (02/12): status do item = item/tratamento/ficha; data de recusa 01/01/1900 (padrão do banco) não conta.
 SET NOCOUNT ON;
 SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
 
@@ -51,17 +51,17 @@ it AS (
 SELECT rp.CODIGOCONTROLE AS [Código], rp.SIGLA AS [Obra], rp.NOMEPECA AS [Peça], 'FB' AS [Origem], fb.ETAPA AS [Etapa],
        CONVERT(varchar(16), fb.DATARECUSADO, 120) AS [Data],
        CASE WHEN ISNULL(fb.LIBERADO, 0) <> 0 AND (fb.DATARECUSADO IS NULL OR fb.DATALIBERADO >= fb.DATARECUSADO) THEN '1' ELSE '0' END AS [Liberada],
-       CONVERT(varchar(16), fb.DATALIBERADO, 120) AS [Data liberada], CAST('' AS varchar(60)) AS [Status],
+       CONVERT(varchar(16), fb.DATALIBERADO, 120) AS [Data liberada], CAST(CASE WHEN ISNULL(fb.RECUSADO, 0) <> 0 THEN '1' ELSE '' END AS varchar(60)) AS [Status],
        CAST('' AS varchar(300)) AS [Item], CAST('' AS varchar(300)) AS [Observação]
 FROM fb JOIN rp ON rp.CODIGOCONTROLE = fb.CODIGOCONTROLE
-WHERE ISNULL(fb.RECUSADO, 0) <> 0 OR fb.DATARECUSADO IS NOT NULL
+WHERE ISNULL(fb.RECUSADO, 0) <> 0 OR fb.DATARECUSADO >= '20000101'
 UNION ALL
 SELECT q2.CODIGOCONTROLE, rp.SIGLA, rp.NOMEPECA, 'QD2', q2.ETAPA, CONVERT(varchar(16), q2.DT, 120), '0', NULL, LEFT(q2.ST, 60), '', ''
 FROM q2 JOIN rp ON rp.CODIGOCONTROLE = q2.CODIGOCONTROLE
 WHERE q2.ST IN ('R', 'N', 'NC', 'REP', 'REPROVADO', 'REPROVADA', 'RECUSADO', 'RECUSADA', 'NAO CONFORME', 'NÃO CONFORME')
 UNION ALL
 SELECT it.CODIGOCONTROLE, rp.SIGLA, rp.NOMEPECA, 'ITEM', LEFT(ISNULL(it.NOMEFORMULARIO, ''), 60), CONVERT(varchar(16), ISNULL(it.DATA, it.DATAREGISTRO), 120),
-       '0', NULL, LEFT(it.SA + '/' + it.SB, 60), LEFT(ISNULL(it.DESCRICAO, ''), 300), LEFT(ISNULL(it.OBSERVACAO, ''), 300)
+       '0', NULL, LEFT(it.SA + '/' + it.SB + '/' + it.SG, 60), LEFT(ISNULL(it.DESCRICAO, ''), 300), LEFT(ISNULL(it.OBSERVACAO, ''), 300)
 FROM it JOIN rp ON rp.CODIGOCONTROLE = it.CODIGOCONTROLE
 WHERE it.SA IN ('R', 'N', 'NC', 'REP', 'REPROVADO', 'REPROVADA', 'RECUSADO', 'RECUSADA', 'NAO CONFORME', 'NÃO CONFORME')
    OR it.SB IN ('R', 'N', 'NC', 'REP', 'REPROVADO', 'REPROVADA', 'RECUSADO', 'RECUSADA', 'NAO CONFORME', 'NÃO CONFORME')
