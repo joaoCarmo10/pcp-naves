@@ -1876,8 +1876,8 @@ def test_montagem_do_banco_e_planta(cliente, tmp_path):
 
 
 def test_rejeicoes_da_qualidade(cliente, tmp_path):
-    """qualidade.sql: rejeições por peça na obra (lista e contagem por planta) e na planta de montagem."""
-    import gzip, hashlib, json
+    """qualidade.sql: módulo Qualidade (steps por etapa), resumo na obra e contagem por planta, marca na planta de montagem."""
+    import gzip, hashlib, json, re
     from sqlalchemy import select
     from app.db import SessionLocal
     from app.models import Config, Obra, Planta
@@ -1910,8 +1910,17 @@ def test_rejeicoes_da_qualidade(cliente, tmp_path):
     pp = ql.por_peca(SessionLocal(), o.id)
     assert pp["1003"]["aberta"] and not pp["1004"]["aberta"] and pp["1001"]["aberta"]
     h = cliente.get(f"/obras/{o.id}").text
-    assert "Rejeitadas pela qualidade" in h and "Concretagem" in h and "espaçador faltando" in h and "código novo <b>199999</b>" in h
+    assert f"/qualidade?obra={o.id}&sit=aberta" in h and "rejeitadas em aberto" in h
     assert "<b style=\"color:#c62828\">2</b> / 3" in h          # na planta: 2 em aberto de 3 rejeitadas
+    assert f"/qualidade?obra={o.id}&planta={pid}" in h
+    hq = cliente.get("/qualidade").text
+    assert "espaçador faltando" in hq and "código novo 199999" in hq and f"/plantas/{pid}/montagem#c=1003" in hq
+    # steps: P1 rejeitada na concretagem (em aberto); P2 armação liberada; VR1 recusada com código novo
+    lin = {m.group(1): m.group(0) for m in re.finditer(r'data-txt="(\w+) [^"]*">.*?rq-sit (\w+)', hq, re.S)}
+    assert 'rq-sit aberta' in lin["p1"] and 'rq-sit liberada' in lin["p2"] and 'rq-sit substituida' in lin["vr1"]
+    assert 'class="rj" data-passo="3"' in lin["p1"] and 'class="lb" data-passo="1"' in lin["p2"]
+    from app import qualidade as ql2
+    assert [r["st"] for r in ql2.linhas(SessionLocal(), o.id) if r["peca"] == "P2"] == [["ok", "lb", "nf", "nf", "nf", "nf"]]
     hm = cliente.get(f"/plantas/{pid}/montagem").text
     dados = json.loads(hm.split("const M=")[1].split(", PODE=")[0])
     assert {m["p"]: m["rej"] for m in dados} == {"P1": 2, "P2": 1, "VR1": 2}

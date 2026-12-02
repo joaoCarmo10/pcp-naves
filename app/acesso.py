@@ -20,6 +20,7 @@ MODULOS = {
     "obras": ("Avanço das obras, plantas, peças e dashboard", ("/obras", "/plantas", "/cadastro", "/pecas", "/dashboard", "/ficha")),
     "realizado": ("Realizado do dia", ("/programacao", "/apontamentos")),
     "pxr": ("Programado x realizado", ("/pxr",)),
+    "qualidade": ("Qualidade (rejeições do Plannix)", ("/qualidade",)),
     "planejar": ("Planejar", ("/planejar",)),
     "armacao": ("Armação", ("/armacao",)),
     "formas": ("Fôrmas e naves", ("/formas",)),
@@ -33,7 +34,7 @@ PERFIS_PADRAO = {
     "PCP": {**{m: "editar" for m in MODULOS}, "usuarios": "nenhum"},
     "Gerência": {**{m: "ver" for m in MODULOS}, "quadro": "editar", "importar": "nenhum", "usuarios": "nenhum"},
     "Produção": {**{m: "ver" for m in MODULOS}, "armacao": "editar", "importar": "nenhum", "usuarios": "nenhum"},
-    "Logística": {**{m: "nenhum" for m in MODULOS}, "obras": "ver"},
+    "Logística": {**{m: "nenhum" for m in MODULOS}, "obras": "ver", "qualidade": "ver"},
 }
 
 LIVRES = ("/static", "/login", "/saude", "/armador/", "/sair", "/conta")

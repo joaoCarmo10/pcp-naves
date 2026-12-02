@@ -173,6 +173,8 @@
   busca.onkeydown=e=>{if(e.key!=='Enter')return; const q=busca.value.trim().toUpperCase(); const i=M.findIndex(m=>m.p.toUpperCase()===q)>=0?M.findIndex(m=>m.p.toUpperCase()===q):M.findIndex(m=>m.p.toUpperCase().includes(q)); if(i>=0){centrar(i); selecionar(i);}};
   // "pode ir para a obra": mais adiantadas primeiro (carga programada, pátio, programada, a fabricar)
   const ch=document.getElementById('chegar');
+  const hc=(location.hash.match(/c=(\d+)/)||[])[1];   // vindo da lista de rejeitadas da obra: abre já na peça
+  if(hc){const i=M.findIndex(m=>m.cod===hc); if(i>=0){z=Math.max(z,0.6); centrar(i); selecionar(i);}}
   if(ch){[...ch.children].sort((a,b)=>ORD.indexOf(M[+b.dataset.i].e)-ORD.indexOf(M[+a.dataset.i].e)).forEach(b=>ch.appendChild(b));}
 })();
 </script>

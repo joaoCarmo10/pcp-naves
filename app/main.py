@@ -30,7 +30,7 @@ from . import premissas as pm
 from . import replanejar as rp
 from . import acesso, armacao as arm, autodoc, cadastro as cad, formas as fm, pecas_tab as ptab, pxr_rel as pxr, planejar as pl, plannix, plantas, programacao as pg
 from .db import DADOS_EFEMEROS, DATA_DIR, Base, SessionLocal, engine, get_db, migrar
-from .models import Apontamento, Auditoria, CadastroPeca, Config, DesenhoAutodoc, Divulgacao, Forma, Perfil, Usuario, Importacao, ItemProg, Obra, Peca, Planta, Premissa, RevisaoProg
+from .models import Rejeicao, Apontamento, Auditoria, CadastroPeca, Config, DesenhoAutodoc, Divulgacao, Forma, Perfil, Usuario, Importacao, ItemProg, Obra, Peca, Planta, Premissa, RevisaoProg
 from .status import (CORES, LEGENDA, LEGENDA_UNID, atribuir_obra, chave_natural, desenhadas, por_produto, resumo,
                      status_da_obra, status_folha, tipos_da_folha, unidades_da_obra)
 
@@ -876,6 +876,44 @@ def _atrib_obra(db: Session, obra: Obra) -> dict[int, list[dict]]:
                          {p.id: set(p.tipos_fora or []) for p in fs})
 
 
+def _linhas_qualidade(db: Session, o: Obra, rej: dict) -> list[dict]:
+    """Linhas da Qualidade de uma obra, com as plantas onde cada código aparece."""
+    from . import qualidade as ql
+    ao = _atrib_obra(db, o) if o.plantas else {}
+    pcod: dict[str, list] = defaultdict(list)
+    for p in sorted(o.plantas, key=lambda p: (chave_natural(p.titulo or ""), p.id)):
+        for c in sorted({m["cod"] for m in ao.get(p.id, []) if m.get("cod")} & set(rej)):
+            pcod[c].append([p.id, p.titulo])
+    rq = ql.linhas(db, o.id, pcod)
+    for r in rq:
+        r["obra_id"], r["obra"] = o.id, o.nome
+    return rq
+
+
+@app.get("/qualidade", response_class=HTMLResponse)
+def qualidade_ver(request: Request, db: Session = Depends(get_db)):
+    """Módulo Qualidade: peças rejeitadas de todas as obras, com as etapas em steps e filtros."""
+    from . import qualidade as ql
+    ids = [i for (i,) in db.execute(select(Rejeicao.obra_id).where(Rejeicao.obra_id.is_not(None)).distinct())]
+    obras = sorted((db.get(Obra, i) for i in ids), key=lambda o: (o.prioridade or 99, o.nome))
+    rq, ob, pls = [], [], []
+    for o in obras:
+        linhas = _linhas_qualidade(db, o, ql.por_peca(db, o.id))
+        rq += linhas
+        ob.append({"id": o.id, "nome": o.nome, "n": len(linhas)})
+        cont: dict[int, int] = defaultdict(int)
+        for r in linhas:
+            for pid, _ in r["plantas"]:
+                cont[pid] += 1
+        for p in sorted(o.plantas, key=lambda p: (chave_natural(p.titulo or ""), p.id)):
+            if cont[p.id]:
+                pls.append({"id": p.id, "obra": o.id, "nome": (f"{o.nome} · " if len(obras) > 1 else "") + p.titulo, "n": cont[p.id]})
+    ordem = {"aberta": 0, "substituida": 1, "liberada": 2}
+    rq.sort(key=lambda r: (ordem[r["sit"]], -(r["ultima"].toordinal() if r["ultima"] else 0), r["peca"]))
+    return tpl.TemplateResponse(request, "qualidade.html", {"rq": rq, "obras": ob, "plantas": pls, "PASSOS": ql.PASSOS,
+                                                            "qual_b": json.loads(_cfg(db, "qualidade_banco") or "null"), "base": ultima_base(db)})
+
+
 @app.get("/obras/{obra_id}", response_class=HTMLResponse)
 def obra(request: Request, obra_id: int, db: Session = Depends(get_db)):
     o = db.get(Obra, obra_id) or _404()
@@ -890,14 +928,15 @@ def obra(request: Request, obra_id: int, db: Session = Depends(get_db)):
         cods = {m["cod"] for m in ao[p.id] if m.get("cod")}
         pl.append(dict(p=p, r=resumo(status_folha(ao[p.id], st, dz)), mont=len(cods & mont), rej=len(cods & set(rej)),
                        rej_ab=sum(1 for c in cods if c in rej and rej[c]["aberta"])))
+    rq = ql.linhas(db, o.id)
     bruto = unidades_da_obra(db, o.id, escopo=False)
     fora = {n: len(us) - (st[n].total if n in st else 0) for n, us in bruto.items()}
     fora = {n: k for n, k in fora.items() if k > 0}
     from . import montagem as mt
     return tpl.TemplateResponse(request, "obra.html", {"o": o, "r": resumo(st), "prod": por_produto(st), "plantas": pl,
                                                        "base": ultima_base(db), "fora": fora, "fun": mt.funil(db, o.id),
-                                                       "rej": sorted(rej.values(), key=lambda d: (not d["aberta"], -(d["ultima"].toordinal() if d["ultima"] else 0), d["peca"])),
-                                                       "etapa": ql.etapa, "qual_ok": bool(_cfg(db, "qualidade_banco"))})
+                                                       "rq": rq, "PASSOS": ql.PASSOS,
+                                                       "rq_passo": [sum(1 for r in rq if r["st"][i] in ("rj", "lb")) for i in range(6)], "qual_ok": bool(_cfg(db, "qualidade_banco"))})
 
 
 @app.post("/obras/{obra_id}")

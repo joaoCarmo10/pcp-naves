@@ -12,6 +12,7 @@
   <div class="kpi"><b>{{ r.falta }}</b><span>sem programação</span></div>
   {% if r.bloqueadas %}<div class="kpi"><b style="color:#7030a0">{{ r.bloqueadas }}</b><span>desenho bloqueado no Autodoc</span></div>{% endif %}
 </div>
+{% set rq_ab = rq|selectattr('sit', 'equalto', 'aberta')|list|length %}
 <h2>Expedição e montagem</h2>
 {% if fun.tem_dados %}
 <div class="kpis" style="margin-bottom:4px">
@@ -21,7 +22,7 @@
   <div class="kpi"><b style="color:#185fa5">{{ fun.patio }}</b><span>no pátio (fabricadas, não expedidas)</span></div>
   <div class="kpi"><b>{{ fun.total - fun.fabricadas }}</b><span>a fabricar</span></div>
   {% if fun.plano %}<div class="kpi"><b>{{ fun.plano }}</b><span>com montagem programada (sem montar)</span></div>{% endif %}
-  {% if rej %}<div class="kpi"><b style="color:#c62828">{{ rej|selectattr('aberta')|list|length }}</b><span>rejeitadas pela qualidade, em aberto ({{ rej|length }} no total)</span></div>{% endif %}
+  {% if rq %}<a class="kpi" href="/qualidade?obra={{ o.id }}&sit=aberta" style="text-decoration:none;color:inherit"><b style="color:#c62828">{{ rq_ab }}</b><span>rejeitadas pela qualidade, em aberto ({{ rq|length }} no total)</span></a>{% endif %}
 </div>
 <p class="meta" style="margin-top:0">Dados de carga, descarga e montagem do Plannix. Abra <b>Montagem</b> em cada planta para ver a frente, as peças travadas e os gargalos.</p>
 {% else %}
@@ -38,7 +39,7 @@
   {% for x in plantas %}
   <tr><td><a href="/plantas/{{ x.p.id }}">{{ x.p.titulo }}</a>{% if lendo_etiquetas(x.p.id) %} <span class="lendo">lendo etiquetas do desenho... atualize em 1 minuto</span>{% endif %}</td><td class="n">{{ x.r.pecas }}</td><td class="n">{{ x.r.fabricadas }}</td>
       <td class="n">{{ x.r.programadas or '-' }}</td><td class="n">{{ x.mont or '-' }}</td>
-      <td class="n">{% if x.rej %}<b style="color:{{ '#c62828' if x.rej_ab else 'inherit' }}">{{ x.rej_ab }}</b> / {{ x.rej }}{% else %}-{% endif %}</td>
+      <td class="n">{% if x.rej %}<a href="/qualidade?obra={{ o.id }}&planta={{ x.p.id }}" title="Ver as rejeitadas desta planta"><b style="color:{{ '#c62828' if x.rej_ab else 'inherit' }}">{{ x.rej_ab }}</b> / {{ x.rej }}</a>{% else %}-{% endif %}</td>
       <td class="n">{{ x.r.pct|pct }}</td><td class="n">{{ x.r.pct_vol|pct }}</td>
       <td style="white-space:nowrap"><a class="botao sec" href="/plantas/{{ x.p.id }}/montagem">Montagem</a> <a class="botao sec" href="/plantas/{{ x.p.id }}/a2.pdf" target="_blank">PDF A2</a>
         <form method="post" action="/plantas/{{ x.p.id }}/excluir" style="display:inline" onsubmit="return confirm('Excluir esta planta?')"><button class="perigo">Excluir</button></form></td></tr>
@@ -52,21 +53,17 @@
   <button type="submit">Enviar planta</button>
 </form>
 
-<h2>Rejeitadas pela qualidade</h2>
-{% if rej %}
-<p class="meta" style="margin-top:0">Do Plannix: apontamento da fábrica recusado, ficha de verificação ou item reprovado e peça recusada com código novo. Em aberto primeiro; "liberada depois" = recusa seguida de liberação (retrabalho aprovado).</p>
-<div class="rolagem" style="max-width:1180px;max-height:480px;border:1px solid var(--linha);border-radius:8px">
-<table class="t">
-  <thead><tr><th>Peça</th><th>Código</th><th>Situação</th><th>Etapa</th><th>Data</th><th>Item / observação</th></tr></thead>
-  <tbody>
-  {% for d in rej %}{% for e in d.eventos %}
-  <tr>{% if loop.first %}<td rowspan="{{ d.eventos|length }}"><b>{{ d.peca }}</b></td><td rowspan="{{ d.eventos|length }}"><a href="/ficha/{{ d.codigo }}">{{ d.codigo }}</a></td>{% endif %}
-    <td>{% if e.liberada %}<span class="meta">liberada{% if e.data_liberada %} {{ e.data_liberada.strftime('%d/%m') }}{% endif %}</span>{% else %}<b style="color:#c62828">rejeitada</b>{% endif %}</td>
-    <td>{{ etapa(e.etapa) }}</td><td>{{ e.data.strftime('%d/%m/%Y') if e.data else '-' }}</td>
-    <td>{% if e.origem == 'RECUSA' %}código novo <b>{{ e.item }}</b>{{ ' · ' ~ e.obs if e.obs }}{% else %}{{ e.item }}{{ ' · ' if e.item and e.obs }}{{ e.obs }}{% endif %}</td></tr>
-  {% endfor %}{% endfor %}
-  </tbody>
-</table></div>
+<h2>Qualidade</h2>
+{% if rq %}
+{% set rq_lb = rq|selectattr('sit', 'equalto', 'liberada')|list|length %}{% set rq_sub = rq|selectattr('sit', 'equalto', 'substituida')|list|length %}
+{% set pmax = namespace(i=0) %}{% for n in rq_passo %}{% if n > rq_passo[pmax.i] %}{% set pmax.i = loop.index0 %}{% endif %}{% endfor %}
+<div class="kpis" style="margin-bottom:4px">
+  <a class="kpi" href="/qualidade?obra={{ o.id }}&sit=aberta" style="text-decoration:none;color:inherit"><b style="color:#c62828">{{ rq_ab }}</b><span>rejeitadas em aberto</span></a>
+  <a class="kpi" href="/qualidade?obra={{ o.id }}&sit=liberada" style="text-decoration:none;color:inherit"><b style="color:#3b8a2e">{{ rq_lb }}</b><span>liberadas após retrabalho</span></a>
+  {% if rq_sub %}<a class="kpi" href="/qualidade?obra={{ o.id }}&sit=substituida" style="text-decoration:none;color:inherit"><b style="color:#7a4a00">{{ rq_sub }}</b><span>recusadas com código novo</span></a>{% endif %}
+  {% if rq_passo[pmax.i] %}<a class="kpi" href="/qualidade?obra={{ o.id }}&passo={{ pmax.i }}" style="text-decoration:none;color:inherit"><b>{{ PASSOS[pmax.i] }}</b><span>etapa com mais rejeições ({{ rq_passo[pmax.i] }} peças)</span></a>{% endif %}
+</div>
+<p class="meta" style="margin-top:0"><a href="/qualidade?obra={{ o.id }}">Abrir a Qualidade desta obra</a>: etapas de cada peça, o que foi apontado e filtros.</p>
 {% else %}<p class="meta">Nenhuma rejeição da qualidade registrada no Plannix para esta obra{% if not qual_ok %} (a leitura da qualidade ainda não chegou do notebook: atualização 15){% endif %}.</p>{% endif %}
 
 <h2>Avanço por produto</h2>
