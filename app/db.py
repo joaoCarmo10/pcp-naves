@@ -64,6 +64,12 @@ def migrar():
             for col, tipo in novas:
                 if col not in cols:
                     cx.execute(text(f"ALTER TABLE pecas ADD COLUMN {col} {tipo}"))
+    if "acessorios" in insp.get_table_names():
+        cols = {c["name"] for c in insp.get_columns("acessorios")}
+        with engine.begin() as cx:
+            for col in ("dim", "mat"):
+                if col not in cols:
+                    cx.execute(text(f"ALTER TABLE acessorios ADD COLUMN {col} VARCHAR(80) DEFAULT ''"))
     if "plantas" in insp.get_table_names() and "ligacoes" not in {c["name"] for c in insp.get_columns("plantas")}:
         with engine.begin() as cx:
             cx.execute(text("ALTER TABLE plantas ADD COLUMN ligacoes JSON"))

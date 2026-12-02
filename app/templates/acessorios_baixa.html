@@ -34,7 +34,7 @@
 {% if pode %}
 <h2>Baixa avulsa</h2>
 <form method="post" action="/acessorios/avulsa" class="linha" style="max-width:1180px">
-  <label>Acessório<select name="acessorio_id" required>{% for a in itens %}<option value="{{ a.id }}">{{ a.nome }} ({{ a.un }})</option>{% endfor %}</select></label>
+  <label>Acessório<select name="acessorio_id" required>{% for a in itens %}<option value="{{ a.id }}">{{ rot_ac(a) }}</option>{% endfor %}</select></label>
   <label>Quantidade<input name="qtd" inputmode="decimal" required style="width:110px"></label>
   <label>Obra / uso<input name="obra" placeholder="ex.: reposição, perda" style="width:180px"></label>
   <label>Observação<input name="obs" style="width:200px"></label>
@@ -49,7 +49,7 @@
   {% for lote, ms in lotes %}{% set m = ms[0] %}
   <tr><td style="white-space:nowrap">{{ m.quando.strftime('%d/%m %H:%M') }}</td><td>{{ m.quem }}</td>
     <td>{% if m.peca %}<a href="/acessorios/baixa/{{ m.codigo }}">{{ m.peca }}</a> <span class="meta">{{ m.codigo }}</span>{% else %}{{ m.obra or 'avulsa' }}{% endif %}{% if m.obs %} <span class="meta">· {{ m.obs }}</span>{% endif %}</td>
-    <td>{% for x in ms %}{{ fmt(x.qtd) }} {{ cat[x.acessorio_id].nome if x.acessorio_id in cat else '?' }}{% if x.projeto is not none and x.qtd != x.projeto %} <span style="color:#8a5a00" title="projeto: {{ fmt(x.projeto) }}">(projeto {{ fmt(x.projeto) }})</span>{% endif %}{{ '; ' if not loop.last }}{% endfor %}</td>
+    <td>{% for x in ms %}{{ fmt(x.qtd) }} {{ rot_ac(cat[x.acessorio_id]) if x.acessorio_id in cat else '?' }}{% if x.projeto is not none and x.qtd != x.projeto %} <span style="color:#8a5a00" title="projeto: {{ fmt(x.projeto) }}">(projeto {{ fmt(x.projeto) }})</span>{% endif %}{{ '; ' if not loop.last }}{% endfor %}</td>
     <td>{% if pode and m.quando >= hoje0 %}<form method="post" action="/acessorios/lote/{{ lote }}/desfazer" onsubmit="return confirm('Desfazer esta baixa?')"><button class="perigo" style="padding:3px 9px;font-size:12px">Desfazer</button></form>{% endif %}</td></tr>
   {% endfor %}
 </table>

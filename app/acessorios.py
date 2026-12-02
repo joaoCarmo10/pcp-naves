@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from collections import defaultdict
@@ -24,12 +25,21 @@ FORA = {"Armação", "Aço", "Concreto", "Consolo"}   # consolo é concreto da p
 TIPOS = {"contagem": "Contagem", "entrada": "Entrada", "baixa": "Baixa", "ajuste": "Ajuste"}
 
 
-def chave_item(fam: str, nome: str, un: str) -> str:
-    return f"{fam}::{fch.nome_item(nome).upper()}::{un or 'un'}"
+def _limpo(t: str) -> str:
+    return re.sub(r"\s+", " ", (t or "").strip()).upper()
 
 
-def itens_da_peca(db: Session, p: Peca, c=None, d: dict | None = None, comp=None, tipo_f=False) -> list[dict]:
-    """Acessórios de uma unidade (como na ficha), só os com quantidade."""
+def chave_item(fam: str, nome: str, un: str, dim: str = "", mat: str = "") -> str:
+    """Identidade do acessório: família, sigla, unidade, medidas e material (a mesma sigla em obras diferentes pode
+    ser outra peça; medidas iguais com sigla igual são o mesmo item)."""
+    return f"{fam}::{fch.nome_item(nome).upper()}::{un or 'un'}::{_limpo(dim)}::{_limpo(mat)}"
+
+
+def itens_da_peca(db: Session, p: Peca, c=None, d: dict | None = None, comp=False, tipo_f=False) -> list[dict]:
+    """Acessórios de uma unidade (como na ficha), só os com quantidade, com medidas e material do cadastro."""
+    if comp is False:
+        comp = db.get(ComplementoPeca, p.codigo)
+    dets = (comp.detalhes or {}) if comp else {}
     out = []
     for fam, its, _ in fch.grupos_da_peca(db, p, c, d, comp, com_armacao=False, tipo_f=tipo_f):
         if fam in FORA:
@@ -38,8 +48,10 @@ def itens_da_peca(db: Session, p: Peca, c=None, d: dict | None = None, comp=None
             q = x["efetivo"]
             if q:
                 un = x.get("un") or "un"
-                out.append({"chave": chave_item(fam, x["nome"], un), "familia": fam, "nome": fch.nome_item(x["nome"]), "un": un,
-                            "qtd": float(q), "desc": x.get("desc", "")})
+                dt = dets.get(x["chave"]) or {}
+                dim, mat = str(dt.get("dim") or ""), str(dt.get("mat") or "")
+                out.append({"chave": chave_item(fam, x["nome"], un, dim, mat), "familia": fam, "nome": fch.nome_item(x["nome"]), "un": un,
+                            "dim": dim, "mat": mat, "qtd": float(q), "desc": x.get("desc", "")})
     return out
 
 
@@ -54,7 +66,8 @@ def _assinatura(db: Session) -> tuple:
 
 
 def por_obra(db: Session) -> dict:
-    """Acessórios de todas as peças das obras ativas: {chave: {familia, nome, un, obras: {obra: {projeto, feito}}}}.
+    """Acessórios de todas as peças das obras ativas: {"itens": {chave: {familia, nome, un, dim, mat, obras: {obra:
+    {projeto, feito, pecas: {nome: {por_un, n, feitas, q, qf}}}}}}, "obras": {obra: {pecas, feitas, itens}}}.
     Guardado em memória até mudar a base (peças, complementos ou fichas)."""
     ass = _assinatura(db)
     if _cache.get("ass") == ass and time.time() - _cache.get("t", 0) < 3600:
@@ -65,15 +78,28 @@ def por_obra(db: Session) -> dict:
     fichas = {f.codigo: f for f in db.scalars(select(FichaFab))}
     idx = cad.indice(db, list(obras))
     r: dict = {}
+    resumo: dict = {}
     for p in pecas:
         f = fichas.get(p.codigo)
-        for it in itens_da_peca(db, p, cad.de_peca(idx, p), dict(f.dados) if f else {}, comps.get(p.codigo),
-                                tipo_f=fichas.get(fch.chave_tipo(p))):
-            m = r.setdefault(it["chave"], {"familia": it["familia"], "nome": it["nome"], "un": it["un"], "obras": {}})
-            o = m["obras"].setdefault(obras[p.obra_id].nome, {"projeto": 0.0, "feito": 0.0, "obra_id": p.obra_id})
+        its = itens_da_peca(db, p, cad.de_peca(idx, p), dict(f.dados) if f else {}, comps.get(p.codigo), tipo_f=fichas.get(fch.chave_tipo(p)))
+        nome_ob = obras[p.obra_id].nome
+        if its:
+            ro = resumo.setdefault(nome_ob, {"obra_id": p.obra_id, "pecas": 0, "feitas": 0, "itens": set()})
+            ro["pecas"] += 1
+            ro["feitas"] += bool(p.fabricada)
+        for it in its:
+            m = r.setdefault(it["chave"], {**{k: it[k] for k in ("familia", "nome", "un", "dim", "mat")}, "obras": {}})
+            o = m["obras"].setdefault(nome_ob, {"projeto": 0.0, "feito": 0.0, "obra_id": p.obra_id, "pecas": {}})
             o["projeto"] += it["qtd"]
+            pc = o["pecas"].setdefault(p.peca, {"por_un": it["qtd"], "n": 0, "feitas": 0, "q": 0.0, "qf": 0.0, "produto": p.produto or ""})
+            pc["n"] += 1
+            pc["q"] += it["qtd"]
             if p.fabricada:
                 o["feito"] += it["qtd"]
+                pc["feitas"] += 1
+                pc["qf"] += it["qtd"]
+            resumo[nome_ob]["itens"].add(it["chave"])
+    r = {"itens": r, "obras": resumo}
     _cache.update(ass=ass, t=time.time(), r=r)
     return r
 
@@ -88,20 +114,31 @@ def semanas(hoje: date) -> tuple[date, date, date, date]:
 
 
 def programada(db: Session, rev, de: date, ate: date) -> dict:
-    """{chave: {total, familia, nome, un, obras: {obra: q}}} das peças programadas (a fazer) no período."""
-    from . import materiais as mt
+    """{chave: {total, familia, nome, un, dim, mat, obras: {obra: q}}} das peças programadas (a fazer) no período.
+    Mesma regra da programação de materiais: peça fabricada fica fora e a mesma unidade em dois dias conta uma vez."""
     if not rev:
         return {}
-    r = mt.calcular(db, rev, de, ate)
-    out = {}
-    for ob, lst in r["por_obra"].items():
-        for m in lst:
-            if m["familia"] in FORA:
-                continue
-            k = chave_item(m["familia"], m["nome"], m["un"])
-            x = out.setdefault(k, {"total": 0.0, "familia": m["familia"], "nome": fch.nome_item(m["nome"]), "un": m["un"], "obras": {}})
-            x["total"] += m["total"]
-            x["obras"][ob] = x["obras"].get(ob, 0) + m["total"]
+    its = list(db.scalars(select(ItemProg).where(ItemProg.revisao_id == rev.id, ItemProg.data >= de, ItemProg.data <= ate)
+                          .order_by(ItemProg.data)))
+    cods = list({i.codigo for i in its if i.codigo})
+    pecas = {p.codigo: p for p in db.scalars(select(Peca).where(Peca.codigo.in_(cods or [""])))}
+    comps = {c.codigo: c for c in db.scalars(select(ComplementoPeca).where(ComplementoPeca.codigo.in_(cods or [""])))}
+    fichas = {f.codigo: f for f in db.scalars(select(FichaFab))}
+    idx = cad.indice(db)
+    out: dict = {}
+    vistos: set = set()
+    for i in its:
+        p = pecas.get(i.codigo or "")
+        if not p or p.fabricada or p.codigo in vistos:
+            continue
+        vistos.add(p.codigo)
+        n = i.qtd or 1
+        f = fichas.get(p.codigo)
+        ob = p.obra.nome if p.obra else (i.obra or "")
+        for it in itens_da_peca(db, p, cad.de_peca(idx, p), dict(f.dados) if f else {}, comps.get(p.codigo), tipo_f=fichas.get(fch.chave_tipo(p))):
+            x = out.setdefault(it["chave"], {"total": 0.0, **{k: it[k] for k in ("familia", "nome", "un", "dim", "mat")}, "obras": {}})
+            x["total"] += it["qtd"] * n
+            x["obras"][ob] = x["obras"].get(ob, 0) + it["qtd"] * n
     return out
 
 
@@ -126,12 +163,19 @@ def saldos(db: Session) -> dict[int, dict]:
 
 
 def garantir(db: Session, itens: dict) -> dict[str, Acessorio]:
-    """Cria no catálogo os acessórios que aparecem nas peças. itens: {chave: {familia, nome, un}}."""
+    """Cria no catálogo os acessórios que aparecem nas peças. itens: {chave: {familia, nome, un, dim, mat}}.
+    Tira do catálogo os da versão sem medidas (chave antiga) que nunca tiveram movimento."""
     cat = {a.chave: a for a in db.scalars(select(Acessorio))}
     novos = False
+    for k, a in list(cat.items()):
+        if k.count("::") < 4 and not db.scalar(select(MovAcessorio.id).where(MovAcessorio.acessorio_id == a.id).limit(1)):
+            db.delete(a)
+            del cat[k]
+            novos = True
     for k, v in itens.items():
         if k not in cat:
-            cat[k] = Acessorio(chave=k[:200], nome=v["nome"][:160], familia=v["familia"][:60], un=(v["un"] or "un")[:20])
+            cat[k] = Acessorio(chave=k[:200], nome=v["nome"][:160], familia=v["familia"][:60], un=(v["un"] or "un")[:20],
+                               dim=(v.get("dim") or "")[:80], mat=(v.get("mat") or "")[:80])
             db.add(cat[k])
             novos = True
     if novos:
@@ -139,18 +183,25 @@ def garantir(db: Session, itens: dict) -> dict[str, Acessorio]:
     return cat
 
 
-def painel(db: Session, hoje: date) -> dict:
+def necessidades(db: Session, hoje: date) -> dict:
+    """Programado esta semana (programação vigente) e na próxima (quadro virtual, ou a vigente se não houver)."""
     from . import programacao as pg
     from . import semana as sm
     d0, d1, p0, p1 = semanas(hoje)
     rev = pg.revisao_atual(db)
-    esta = programada(db, rev, d0, d1)
     try:
         v = sm.gerar(db, hoje)
     except Exception:
         v = None
-    prox = programada(db, v if v and v.inicio <= p0 <= v.fim else rev, p0, p1)
-    obras = por_obra(db)
+    return {"esta": programada(db, rev, d0, d1), "prox": programada(db, v if v and v.inicio <= p0 <= v.fim else rev, p0, p1),
+            "semana": (d0, d1), "proxsem": (p0, p1), "rev": rev}
+
+
+def painel(db: Session, hoje: date) -> dict:
+    nc = necessidades(db, hoje)
+    esta, prox, rev = nc["esta"], nc["prox"], nc["rev"]
+    (d0, d1), (p0, p1) = nc["semana"], nc["proxsem"]
+    obras = por_obra(db)["itens"]
     info = {**{k: v for k, v in obras.items()}, **{k: v for k, v in esta.items() if k not in obras}, **{k: v for k, v in prox.items() if k not in obras}}
     cat = garantir(db, info)
     sal = saldos(db)
@@ -181,7 +232,7 @@ def painel(db: Session, hoje: date) -> dict:
                        "esta": e, "prox": pr, "resto": resto, "pend": pend, "sit": sit, "cls": cls, "falta": falta,
                        "contagem": s["contagem"] if s else None, "obras_esta": esta.get(k, {}).get("obras", {})})
     ordem = {"falta": 0, "atencao": 1, "neutro": 2, "ok": 3}
-    linhas.sort(key=lambda l: (ordem[l["cls"]], -(l["esta"] + l["prox"]), l["a"].familia, fch.chave_nat(l["a"].nome)))
+    linhas.sort(key=lambda l: (ordem[l["cls"]], -(l["esta"] + l["prox"]), l["a"].familia, fch.chave_nat(l["a"].nome), l["a"].dim))
     desde = datetime.combine(hoje - timedelta(days=30), datetime.min.time())
     bx = list(db.scalars(select(MovAcessorio).where(MovAcessorio.tipo == "baixa", MovAcessorio.quando >= desde,
                                                     MovAcessorio.projeto.is_not(None))))
@@ -193,6 +244,11 @@ def painel(db: Session, hoje: date) -> dict:
     return {"linhas": linhas, "semana": (d0, d1), "prox": (p0, p1), "desvio": desvio, "ultima": ultima, "baixas_hoje": baixas_hoje,
             "falta_esta": sum(1 for l in linhas if l["cls"] == "falta"), "falta_prox": sum(1 for l in linhas if l["cls"] == "atencao" and l["falta"]),
             "sem_contagem": sum(1 for l in linhas if l["cls"] == "neutro"), "rev": rev}
+
+
+def rotulo(a) -> str:
+    """Nome com medidas e material, para listas de escolha."""
+    return " · ".join(x for x in (a.nome, a.dim, a.mat) if x) + f" ({a.un})"
 
 
 def fmt(v: float) -> str:

@@ -1949,14 +1949,18 @@ def test_acessorios_estoque_e_baixa(cliente):
     db = SessionLocal()
     rev = db.scalars(select(RevisaoProg)).all()[-1]
     ps = list(db.scalars(select(Peca).where(Peca.fabricada.is_(False)).order_by(Peca.codigo)))
-    for p in ps:
-        db.add(ComplementoPeca(codigo=p.codigo, sigla="9999", peca=p.peca, origem="banco", itens={"NP3": 2, "LUVA 16": 4},
-                               detalhes={"NP3": {"tipo": "Neoprene", "un": "und"}, "LUVA 16": {"tipo": "Luva", "un": "und"}}))
+    for k, p in enumerate(ps):
+        db.add(ComplementoPeca(codigo=p.codigo, sigla="9999", peca=p.peca, origem="banco", itens={"NP3": 2, "LUVA 16": 4, "CH1": 2},
+                               detalhes={"NP3": {"tipo": "Neoprene", "un": "und", "dim": "100 x 50 x 10", "mat": "Neoprene"},
+                                         "LUVA 16": {"tipo": "Luva", "un": "und", "dim": "16"},
+                                         "CH1": {"tipo": "Chumbador", "un": "und", "dim": "20 x 300" if k == 0 else "25 x 400"}}))
     d0, d1, p0, p1 = ac.semanas(hoje)
     db.add(ItemProg(revisao_id=rev.id, data=d0, nave="N1", forma="N1 - F4", obra="OB", peca=ps[0].peca, codigo=ps[0].codigo, qtd=1))
     db.commit()
     h = cliente.get("/acessorios").text
-    assert "Fazer a contagem inicial" in h and "NP3" in h and "sem contagem" in h
+    assert "Fazer a contagem inicial" in h and "NP3" in h and "sem contagem" in h and "100 x 50 x 10" in h
+    chs = SessionLocal().scalars(select(Acessorio).where(Acessorio.nome == "CH1")).all()
+    assert sorted(a.dim for a in chs) == ["20 x 300", "25 x 400"]        # mesma sigla, medidas diferentes: itens diferentes
     r = ac.painel(SessionLocal(), hoje)
     np3 = next(l for l in r["linhas"] if l["a"].nome == "NP3")
     assert np3["esta"] == 2 and np3["pend"] == 2 * len(ps) and np3["saldo"] is None
@@ -1991,10 +1995,15 @@ def test_acessorios_estoque_e_baixa(cliente):
     hi = cliente.get(f"/acessorios/item/{cat['NP3'].id}").text
     assert "esperado 6" in hi and "NF 123" in hi
     ho = cliente.get("/acessorios/obras").text
-    assert "NP3" in ho and "Falta aplicar" in ho
+    assert "NP3" in ho and "Falta aplicar" in ho and "100 x 50 x 10" in ho and ps[0].peca in ho and "Baixar Excel" in ho
+    x = cliente.get("/acessorios/obras/excel")
+    import openpyxl, io
+    wb = openpyxl.load_workbook(io.BytesIO(x.content))
+    assert wb.sheetnames == ["Acessórios", "Por peça"] and wb["Por peça"].max_row > 3
     assert "Entradas e contagem" in cliente.get("/acessorios/estoque").text
     # avulsa e acessório novo
-    cliente.post("/acessorios/novo", data={"nome": "Espaçador 3 cm", "familia": "Outros", "un": "un"})
-    novo = SessionLocal().scalar(select(Acessorio).where(Acessorio.nome == "Espaçador 3 cm"))
+    cliente.post("/acessorios/novo", data={"nome": "Espaçador", "familia": "Outros", "un": "un", "dim": "3 cm"})
+    novo = SessionLocal().scalar(select(Acessorio).where(Acessorio.nome == "Espaçador"))
+    assert novo.dim == "3 cm"
     cliente.post("/acessorios/avulsa", data={"acessorio_id": novo.id, "qtd": "20", "obra": "reposição"})
     assert ac.saldos(SessionLocal())[novo.id]["baixas"] == 20

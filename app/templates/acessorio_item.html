@@ -3,7 +3,7 @@
 {% block corpo %}
 {% include "_acessorios_nav.html" %}
 <p class="sub" style="margin:-6px 0 4px"><a href="/acessorios">Painel</a> ›</p>
-<h2 style="margin-top:0">{{ a.nome }} <span class="meta" style="font-weight:400">{{ a.familia }} · {{ a.un }}</span></h2>
+<h2 style="margin-top:0">{{ a.nome }} {{ a.dim }} <span class="meta" style="font-weight:400">{{ a.mat ~ ' · ' if a.mat }}{{ a.familia }} · {{ a.un }}</span></h2>
 <div class="kpis" style="margin-bottom:12px">
   <div class="kpi"><b>{{ fmt(s.saldo) if s and s.contagem else '-' }}</b><span>estoque {{ '(contado em ' ~ s.contagem.strftime('%d/%m') ~ ')' if s and s.contagem else '(sem contagem)' }}</span></div>
   <div class="kpi"><b>{{ fmt(s.entradas) if s else 0 }}</b><span>entradas desde a contagem</span></div>

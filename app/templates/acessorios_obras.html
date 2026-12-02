@@ -2,17 +2,100 @@
 {% block titulo %}Acessórios por obra | PCP Naves{% endblock %}
 {% block corpo %}
 {% include "_acessorios_nav.html" %}
-{% if nomes %}
-<form method="get" style="margin-bottom:10px"><select name="obra" onchange="this.form.submit()" aria-label="Obra" style="width:auto">{% for n in nomes %}<option{{ ' selected' if n == sel }}>{{ n }}</option>{% endfor %}</select></form>
-<table class="t ac-tab" style="max-width:1180px">
-  <tr><th>Acessório</th><th>Família</th><th class="n" title="Todas as peças da obra">Projeto</th><th class="n" title="Nas peças já fabricadas">Nas fabricadas</th>
-    <th class="n" title="Nas peças a fabricar">Falta aplicar</th><th class="n" title="Baixas registradas para esta obra">Baixado</th><th>Avanço</th></tr>
-  {% for l in linhas %}{% set pct = (l.feito / l.projeto) if l.projeto else 0 %}
-  <tr><td>{% if l.a %}<a href="/acessorios/item/{{ l.a.id }}">{{ l.nome }}</a>{% else %}{{ l.nome }}{% endif %} <span class="meta">{{ l.un }}</span></td><td class="meta">{{ l.familia }}</td>
-    <td class="n">{{ fmt(l.projeto) }}</td><td class="n">{{ fmt(l.feito) }}</td><td class="n"><b>{{ fmt(l.falta) }}</b></td><td class="n">{{ fmt(l.baixado) if l.baixado else '-' }}</td>
-    <td style="min-width:120px"><div style="background:#eef0f3;border-radius:4px;height:8px;width:110px" title="{{ '%.0f' % (pct * 100) }}%"><div style="background:#3b8a2e;height:8px;border-radius:4px;width:{{ (pct * 110)|round|int }}px"></div></div></td></tr>
+<style>
+  .ob-cards{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:12px;max-width:1240px}
+  .ob-card{flex:none;width:210px;background:#fff;border:1px solid var(--linha);border-radius:10px;padding:10px 12px;color:var(--texto)}
+  .ob-card:hover{border-color:#1f3a5f;text-decoration:none}.ob-card.on{border-color:#1f3a5f;box-shadow:inset 0 0 0 1px #1f3a5f}
+  .ob-card b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .barra{background:#eef0f3;border-radius:4px;height:6px;overflow:hidden}.barra i{display:block;height:6px;background:#3b8a2e}
+  .ob-tab{width:100%;border-collapse:collapse;font-size:13px}
+  .ob-tab th{position:sticky;top:0;background:#f7f8fa;z-index:1;font-size:11px;color:var(--suave);font-weight:600;text-align:right;padding:7px 8px;border-bottom:1px solid var(--linha)}
+  .ob-tab th:first-child{text-align:left}
+  .ob-tab td{padding:7px 8px;border-bottom:1px solid #eef0f3;text-align:right;font-variant-numeric:tabular-nums;vertical-align:middle}
+  .ob-tab td:first-child{text-align:left}
+  .ob-fam td{background:#fafbfc;font-weight:600;color:#1f3a5f;text-align:left;font-size:12px;letter-spacing:.02em}
+  .ob-lin{cursor:pointer}.ob-lin:hover td{background:#f7f9fc}.ob-lin.aberta td{background:#f2f5fa}
+  .ob-lin .seta{display:inline-block;width:12px;color:var(--suave);transition:transform .15s}.ob-lin.aberta .seta{transform:rotate(90deg)}
+  .ob-med{font-size:12px;color:var(--suave)}
+  .ob-det td{background:#fcfcfd;padding:6px 8px 12px 28px;text-align:left}
+  .ob-det table{border-collapse:collapse;font-size:12px;min-width:620px}
+  .ob-det th,.ob-det td.x{padding:4px 10px;text-align:right;border-bottom:1px solid #eef0f3;background:transparent}
+  .ob-det th:first-child,.ob-det td.x:first-child{text-align:left}
+  .ob-det th{color:var(--suave);font-weight:600;font-size:11px}
+  .z{color:#b4b2a9}
+</style>
+{% if cards %}
+<div class="ob-cards" role="tablist" aria-label="Obras">
+  {% for c in cards %}{% set pct = (c.feitas / c.pecas) if c.pecas else 0 %}
+  <a class="ob-card{{ ' on' if c.nome == sel }}" href="/acessorios/obras?obra={{ c.nome|urlencode }}" role="tab" aria-selected="{{ 'true' if c.nome == sel else 'false' }}" title="{{ c.nome }}">
+    <b>{{ c.nome }}</b>
+    <div class="meta" style="margin:2px 0 6px">{{ c.itens }} acessórios · {{ c.feitas }} de {{ c.pecas }} peças feitas</div>
+    <div class="barra"><i style="width:{{ (pct * 100)|round|int }}%"></i></div>
+    <div class="meta" style="margin-top:6px">{% if c.prog %}<b style="display:inline;font-size:12px;color:#1f3a5f">{{ c.prog }}</b> com produção nas 2 semanas{% else %}sem produção nas 2 semanas{% endif %}</div>
+  </a>{% endfor %}
+</div>
+
+<div style="display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:10px;max-width:1240px">
+  <div style="flex:1;min-width:260px"><h2 style="margin:0">{{ sel }}</h2>
+    <div class="meta">Esta semana {{ nc.semana[0].strftime('%d/%m') }} a {{ nc.semana[1].strftime('%d/%m') }} · próxima {{ nc.proxsem[0].strftime('%d/%m') }} a {{ nc.proxsem[1].strftime('%d/%m') }} · estoque é o geral da fábrica</div></div>
+  <div class="kpis">
+    <div class="kpi"><b>{{ linhas|length }}</b><span>tipos de acessório</span></div>
+    <div class="kpi"><b>{{ resumo.feitas }}/{{ resumo.pecas }}</b><span>peças com acessório já feitas</span></div>
+    <div class="kpi"><b>{{ linhas|selectattr('esta')|list|length }}</b><span>com uso esta semana</span></div>
+    <div class="kpi"><b style="color:#b3261e">{{ linhas|selectattr('sit.1', 'equalto', 'falta')|list|length }}</b><span>estoque não cobre a semana</span></div>
+  </div>
+  <a class="botao sec" href="/acessorios/obras/excel?obra={{ sel|urlencode }}">Baixar Excel</a>
+</div>
+
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
+  <input type="search" id="oBusca" placeholder="Acessório, medida ou peça" aria-label="Buscar acessório, medida ou peça" style="width:230px">
+  <label class="meta" style="display:flex;flex-direction:row;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" id="oProg" style="width:auto"> só com produção nas 2 semanas</label>
+  <label class="meta" style="display:flex;flex-direction:row;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" id="oFalta" style="width:auto"> só com falta aplicar</label>
+  <button type="button" class="sec" id="oAbrir" style="padding:4px 10px;font-size:13px">Abrir todos</button>
+  <span class="meta" id="oConta"></span>
+</div>
+<div style="max-width:1240px;border:1px solid var(--linha);border-radius:8px;background:#fff;overflow:auto;max-height:calc(100vh - 380px);min-height:320px">
+<table class="ob-tab" id="oTab">
+  <thead><tr><th>Acessório</th><th title="Todas as peças da obra">Projeto</th><th title="Nas peças já fabricadas">Aplicado</th><th title="Nas peças a fabricar">Falta aplicar</th>
+    <th>Esta semana</th><th>Próxima</th><th title="Baixas registradas no app para esta obra">Baixado</th><th title="Estoque da fábrica (todas as obras)">Estoque</th><th style="text-align:left">Avanço</th></tr></thead>
+  {% for fam, ls in fams %}
+  <tbody data-fam>
+  <tr class="ob-fam"><td colspan="9">{{ fam }} <span class="meta" style="font-weight:400">· {{ ls|length }}</span></td></tr>
+  {% for l in ls %}{% set pct = (l.feito / l.projeto) if l.projeto else 0 %}
+  <tr class="ob-lin" tabindex="0" aria-expanded="false" data-prog="{{ 1 if l.esta or l.prox else 0 }}" data-falta="{{ 1 if l.falta > 0 else 0 }}"
+      data-txt="{{ (l.nome ~ ' ' ~ l.dim ~ ' ' ~ l.mat ~ ' ' ~ (l.pecas|map(attribute='nome')|join(' ')))|lower }}">
+    <td><span class="seta">›</span> <b>{{ l.nome }}</b>{% if l.a %} <a href="/acessorios/item/{{ l.a.id }}" class="meta" title="Histórico do acessório" onclick="event.stopPropagation()">histórico</a>{% endif %}
+      <div class="ob-med" style="padding-left:16px">{{ l.dim or 'sem medidas no cadastro' }}{{ ' · ' ~ l.mat if l.mat }} · {{ l.un }}</div></td>
+    <td>{{ fmt(l.projeto) }}</td><td>{{ fmt(l.feito) if l.feito else '-' }}</td><td><b>{{ fmt(l.falta) if l.falta else '-' }}</b></td>
+    <td>{% if l.esta %}<b style="color:#1f3a5f">{{ fmt(l.esta) }}</b>{% else %}<span class="z">-</span>{% endif %}</td>
+    <td>{% if l.prox %}{{ fmt(l.prox) }}{% else %}<span class="z">-</span>{% endif %}</td>
+    <td>{{ fmt(l.baixado) if l.baixado else '-' }}</td>
+    <td>{% if l.saldo is not none %}{{ fmt(l.saldo) }}{% else %}<span class="z" title="sem contagem">-</span>{% endif %}
+      {% if l.sit.1 in ('falta', 'atencao') %}<div><span class="pill {{ l.sit.1 }}">{{ l.sit.0 }}</span></div>{% endif %}</td>
+    <td style="text-align:left;min-width:130px"><div class="barra" style="width:90px;display:inline-block;vertical-align:middle"><i style="width:{{ (pct * 100)|round|int }}%"></i></div> <span class="meta">{{ '%.0f' % (pct * 100) }}%</span></td></tr>
+  <tr class="ob-det" hidden><td colspan="9">
+    <table><thead><tr><th>Peça</th><th style="text-align:left">Produto</th><th>Por unidade</th><th>Unidades</th><th>Feitas</th><th>Falta aplicar</th></tr></thead><tbody>
+    {% for p in l.pecas %}<tr><td class="x"><b>{{ p.nome }}</b></td><td class="x" style="text-align:left">{{ p.produto }}</td><td class="x">{{ fmt(p.por_un) }} {{ l.un }}</td>
+      <td class="x">{{ p.n }}</td><td class="x">{{ p.feitas or '-' }}</td><td class="x">{% if p.q - p.qf > 0 %}<b>{{ fmt(p.q - p.qf) }}</b>{% else %}<span style="color:#256b35">completo</span>{% endif %}</td></tr>{% endfor %}
+    </tbody></table></td></tr>
   {% endfor %}
-</table>
-<p class="meta">Projeto: soma da ficha de todas as peças da obra no Plannix. "Baixado" só conta baixas feitas a partir do início do controle no app.</p>
+  </tbody>
+  {% endfor %}
+</table></div>
+<p class="meta">Projeto e aplicado pela ficha de cada peça (complementos do Plannix por unidade, itens a mais e ajustes do PCP). Clique no acessório para ver em que peças ele vai. "Baixado" conta só baixas registradas no app.</p>
+<script>
+(function(){
+  const lins=[...document.querySelectorAll('.ob-lin')], b=document.getElementById('oBusca'), pg=document.getElementById('oProg'), ft=document.getElementById('oFalta');
+  function alternar(l,abrir){const d=l.nextElementSibling; const ab=abrir===undefined?d.hidden:abrir; d.hidden=!ab||l.hidden; l.classList.toggle('aberta',ab); l.setAttribute('aria-expanded',ab);}
+  lins.forEach(l=>{l.addEventListener('click',()=>alternar(l)); l.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault(); alternar(l);}});});
+  let todos=false; document.getElementById('oAbrir').onclick=e=>{todos=!todos; lins.filter(l=>!l.hidden).forEach(l=>alternar(l,todos)); e.target.textContent=todos?'Fechar todos':'Abrir todos';};
+  function ap(){const q=b.value.trim().toLowerCase(); let n=0;
+    lins.forEach(l=>{const v=(!q||l.dataset.txt.includes(q))&&(!pg.checked||l.dataset.prog==='1')&&(!ft.checked||l.dataset.falta==='1');
+      l.hidden=!v; if(!v){l.nextElementSibling.hidden=true; l.classList.remove('aberta');} n+=v;});
+    document.querySelectorAll('tbody[data-fam]').forEach(t=>t.hidden=![...t.querySelectorAll('.ob-lin')].some(l=>!l.hidden));
+    document.getElementById('oConta').textContent=n+' acessório(s)';}
+  [b,pg,ft].forEach(e=>e.addEventListener('input',ap)); ap();
+})();
+</script>
 {% else %}<div class="vazio">Nenhum acessório nas peças das obras ativas.</div>{% endif %}
 {% endblock %}

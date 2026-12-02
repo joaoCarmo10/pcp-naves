@@ -4,7 +4,7 @@
 {% include "_acessorios_nav.html" %}
 <p class="sub" style="margin:-6px 0 8px"><a href="/acessorios/baixa">Baixa para produção</a> ›</p>
 <h2 style="margin-top:0">{{ p.peca }} <span class="meta" style="font-weight:400">{{ p.codigo }} · {{ p.obra.nome }}{{ ' · ' ~ ip.nave ~ ' · ' ~ ip.forma.split(' - ', 1)[-1] if ip }}</span></h2>
-{% if ja %}<div class="aviso" style="background:#fff8e1;border:1px solid #f0c36d">Esta peça já teve baixa: {% for m in ja %}{{ fmt(m.qtd) }} {{ cat[m.acessorio_id].nome if m.acessorio_id in cat else '' }} em {{ m.quando.strftime('%d/%m') }}{{ '; ' if not loop.last }}{% endfor %}. Confira antes de baixar de novo.</div>{% endif %}
+{% if ja %}<div class="aviso" style="background:#fff8e1;border:1px solid #f0c36d">Esta peça já teve baixa: {% for m in ja %}{{ fmt(m.qtd) }} {{ rot_ac(cat[m.acessorio_id]) if m.acessorio_id in cat else '' }} em {{ m.quando.strftime('%d/%m') }}{{ '; ' if not loop.last }}{% endfor %}. Confira antes de baixar de novo.</div>{% endif %}
 {% if its %}
 <form method="post" class="ac-card" style="max-width:720px">
   <input type="hidden" name="nave" value="{{ ip.nave if ip else '' }}">
@@ -13,7 +13,7 @@
   <table class="t ac-tab" style="margin:0">
     <tr><th>Acessório</th><th class="n">Projeto</th><th class="n">Retirar</th></tr>
     {% for i in its %}
-    <tr><td>{{ i.nome }}<div class="meta">{{ i.familia }}{{ ' · ' ~ i.desc if i.desc }}</div></td>
+    <tr><td><b>{{ i.nome }}</b> {{ i.dim }}{{ ' · ' ~ i.mat if i.mat }}<div class="meta">{{ i.familia }}{{ ' · ' ~ i.desc if i.desc }}</div></td>
       <td class="n"><span data-p="{{ i.qtd }}">{{ fmt(i.qtd) }}</span> {{ i.un }}<input type="hidden" name="p_{{ i.id }}" value="{{ i.qtd }}"></td>
       <td class="n"><input name="q_{{ i.id }}" data-base="{{ i.qtd }}" value="{{ fmt(i.qtd) }}" inputmode="decimal" style="width:90px;text-align:right" aria-label="Quantidade a retirar de {{ i.nome }}"></td></tr>
     {% endfor %}

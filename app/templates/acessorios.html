@@ -15,20 +15,20 @@
 {% endif %}
 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
   <select id="fFam" aria-label="Família" style="width:auto"><option value="">Todas as famílias</option>{% for f in familias %}<option>{{ f }}</option>{% endfor %}</select>
-  <input type="search" id="fBusca" placeholder="Buscar acessório" aria-label="Buscar acessório" style="width:200px">
-  <label class="meta" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="fProb" style="width:auto"> só com falta ou atenção</label>
+  <input type="search" id="fBusca" placeholder="Acessório ou medida" aria-label="Buscar acessório" style="width:200px">
+  <label class="meta" style="display:flex;flex-direction:row;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" id="fProb" style="width:auto"> só com falta ou atenção</label>
   <span class="meta" id="fConta"></span>
 </div>
 {% if r.linhas %}
 <div style="max-width:1180px;border:1px solid var(--linha);border-radius:8px;overflow:auto;max-height:calc(100vh - 330px)">
 <table class="t ac-tab" id="tab" style="margin:0">
-  <thead style="position:sticky;top:0"><tr><th>Acessório</th><th>Família</th><th class="n">Estoque</th>
+  <thead style="position:sticky;top:0"><tr><th>Acessório</th><th>Medidas · material</th><th>Família</th><th class="n">Estoque</th>
     <th class="n" title="Peças a fazer programadas de hoje a sábado">Esta semana</th><th class="n" title="Quadro da próxima semana">Próxima</th>
     <th class="n" title="Peças ainda não fabricadas das obras ativas, fora das duas semanas">Resto das obras</th><th>Situação</th></tr></thead>
   <tbody>
   {% for l in r.linhas %}
-  <tr data-fam="{{ l.a.familia }}" data-cls="{{ l.cls }}" data-txt="{{ l.a.nome|lower }}">
-    <td><a href="/acessorios/item/{{ l.a.id }}">{{ l.a.nome }}</a> <span class="meta">{{ l.a.un }}</span></td><td class="meta">{{ l.a.familia }}</td>
+  <tr data-fam="{{ l.a.familia }}" data-cls="{{ l.cls }}" data-txt="{{ (l.a.nome ~ ' ' ~ l.a.dim ~ ' ' ~ l.a.mat)|lower }}">
+    <td><a href="/acessorios/item/{{ l.a.id }}">{{ l.a.nome }}</a> <span class="meta">{{ l.a.un }}</span></td><td>{% if l.a.dim or l.a.mat %}{{ l.a.dim }}{% if l.a.mat %} <span class="meta">{{ '· ' if l.a.dim }}{{ l.a.mat }}</span>{% endif %}{% else %}<span class="meta">sem medidas</span>{% endif %}</td><td class="meta">{{ l.a.familia }}</td>
     <td class="n">{% if l.saldo is not none %}<b>{{ fmt(l.saldo) }}</b>{% else %}<span class="meta" title="sem contagem{{ ': movimentos somam ' ~ fmt(l.saldo_sem_contagem) if l.saldo_sem_contagem is not none }}">-</span>{% endif %}</td>
     <td class="n" title="{% for ob, q in l.obras_esta|dictsort %}{{ ob }}: {{ fmt(q) }}&#10;{% endfor %}">{{ fmt(l.esta) if l.esta else '-' }}</td>
     <td class="n">{{ fmt(l.prox) if l.prox else '-' }}</td><td class="n">{{ fmt(l.resto) if l.resto else '-' }}</td>

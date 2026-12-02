@@ -81,6 +81,12 @@ def conferencia_alerta() -> str:
 tpl.env.globals["conferencia_alerta"] = conferencia_alerta
 from .ficha import ancora as _ancora_item   # noqa: E402
 tpl.env.globals["ancora"] = _ancora_item
+def _rot_ac(a) -> str:
+    from . import acessorios as ac
+    return ac.rotulo(a)
+
+
+tpl.env.globals["rot_ac"] = _rot_ac
 
 
 def sync_parado() -> str:
@@ -927,7 +933,7 @@ def acessorio_ver(request: Request, aid: int, db: Session = Depends(get_db)):
     from . import acessorios as ac
     a = db.get(Acessorio, aid) or _404()
     movs = list(db.scalars(select(MovAcessorio).where(MovAcessorio.acessorio_id == aid).order_by(MovAcessorio.quando.desc(), MovAcessorio.id.desc()).limit(300)))
-    obras = ac.por_obra(db).get(a.chave, {}).get("obras", {})
+    obras = ac.por_obra(db)["itens"].get(a.chave, {}).get("obras", {})
     s = ac.saldos(db).get(aid)
     return tpl.TemplateResponse(request, "acessorio_item.html", {"a": a, "movs": movs, "obras": obras, "s": s, "fmt": ac.fmt, "TIPOS": ac.TIPOS,
                                                                  "aba": "", "base": ultima_base(db), "flash": request.session.pop("flash", None),
@@ -1080,43 +1086,121 @@ async def acessorios_contagem(request: Request, db: Session = Depends(get_db)):
 
 
 @app.post("/acessorios/novo")
-def acessorios_novo(request: Request, nome: str = Form(...), familia: str = Form("Outros"), un: str = Form("un"), db: Session = Depends(get_db)):
+def acessorios_novo(request: Request, nome: str = Form(...), familia: str = Form("Outros"), un: str = Form("un"), dim: str = Form(""),
+                    mat: str = Form(""), db: Session = Depends(get_db)):
     from . import acessorios as ac
     nome = nome.strip()
     if not nome:
         _flash(request, "Erro: informe o nome do acessório.")
         return RedirectResponse("/acessorios/estoque", status_code=303)
-    k = ac.chave_item(familia or "Outros", nome, un.strip() or "un")
+    k = ac.chave_item(familia or "Outros", nome, un.strip() or "un", dim, mat)
     if db.scalar(select(Acessorio).where(Acessorio.chave == k)):
         _flash(request, "Esse acessório já existe.")
     else:
-        db.add(Acessorio(chave=k, nome=nome[:160], familia=(familia or "Outros")[:60], un=(un.strip() or "un")[:20]))
+        db.add(Acessorio(chave=k, nome=nome[:160], familia=(familia or "Outros")[:60], un=(un.strip() or "un")[:20],
+                         dim=dim.strip()[:80], mat=mat.strip()[:80]))
         db.commit()
         _flash(request, "Acessório cadastrado.")
     return RedirectResponse("/acessorios/estoque", status_code=303)
 
 
-@app.get("/acessorios/obras", response_class=HTMLResponse)
-def acessorios_obras(request: Request, obra: str = "", db: Session = Depends(get_db)):
+def _acessorios_obra(db: Session, obra: str) -> dict:
     from . import acessorios as ac
     po = ac.por_obra(db)
-    nomes = sorted({ob for m in po.values() for ob in m["obras"]})
-    sel = obra if obra in nomes else (nomes[0] if nomes else "")
+    nc = ac.necessidades(db, pl.hoje_bahia())
+    nomes = sorted(po["obras"], key=lambda n: (-(po["obras"][n]["pecas"] - po["obras"][n]["feitas"]), n))
+    sel = obra if obra in po["obras"] else (nomes[0] if nomes else "")
     cat = {a.chave: a for a in db.scalars(select(Acessorio))}
-    bx = defaultdict(float)
+    sal = ac.saldos(db)
+    bx: dict = defaultdict(float)
     for m in db.scalars(select(MovAcessorio).where(MovAcessorio.tipo == "baixa", MovAcessorio.obra == sel)):
         bx[m.acessorio_id] += m.qtd
     linhas = []
-    for k, m in po.items():
+    for k, m in po["itens"].items():
         o = m["obras"].get(sel)
         if not o:
             continue
         a = cat.get(k)
-        linhas.append({"k": k, "a": a, "familia": m["familia"], "nome": m["nome"], "un": m["un"], "projeto": o["projeto"], "feito": o["feito"],
-                       "falta": o["projeto"] - o["feito"], "baixado": bx.get(a.id, 0.0) if a else 0.0})
-    linhas.sort(key=lambda l: (l["familia"], fch_chave_nat(l["nome"])))
-    return tpl.TemplateResponse(request, "acessorios_obras.html", {"nomes": nomes, "sel": sel, "linhas": linhas, "fmt": ac.fmt, "aba": "obras",
-                                                                  "base": ultima_base(db)})
+        s_ = sal.get(a.id) if a else None
+        saldo = s_["saldo"] if s_ and s_["contagem"] else None
+        e = nc["esta"].get(k, {}).get("obras", {}).get(sel, 0.0)
+        pr = nc["prox"].get(k, {}).get("obras", {}).get(sel, 0.0)
+        e_tot = nc["esta"].get(k, {}).get("total", 0.0)
+        if saldo is None:
+            sit = ("sem contagem", "neutro")
+        elif e_tot and saldo < e_tot:
+            sit = ("estoque não cobre a semana", "falta")
+        elif (e or pr) and saldo < e_tot + nc["prox"].get(k, {}).get("total", 0.0):
+            sit = ("falta na próxima", "atencao")
+        else:
+            sit = ("ok", "ok")
+        pecas = sorted(({"nome": n, **v} for n, v in o["pecas"].items()), key=lambda x: (x["n"] == x["feitas"], fch_chave_nat(x["nome"])))
+        linhas.append({"k": k, "a": a, "familia": m["familia"], "nome": m["nome"], "un": m["un"], "dim": m["dim"], "mat": m["mat"],
+                       "projeto": o["projeto"], "feito": o["feito"], "falta": o["projeto"] - o["feito"], "esta": e, "prox": pr,
+                       "baixado": bx.get(a.id, 0.0) if a else 0.0, "saldo": saldo, "sit": sit, "pecas": pecas})
+    linhas.sort(key=lambda l: (l["familia"], fch_chave_nat(l["nome"]), l["dim"]))
+    cards = []
+    for n in nomes:
+        r = po["obras"][n]
+        cards.append({"nome": n, "pecas": r["pecas"], "feitas": r["feitas"], "itens": len(r["itens"]),
+                      "prog": sum(1 for k in r["itens"] if nc["esta"].get(k, {}).get("obras", {}).get(n) or nc["prox"].get(k, {}).get("obras", {}).get(n))})
+    return {"cards": cards, "sel": sel, "linhas": linhas, "nc": nc, "resumo": po["obras"].get(sel)}
+
+
+@app.get("/acessorios/obras", response_class=HTMLResponse)
+def acessorios_obras(request: Request, obra: str = "", db: Session = Depends(get_db)):
+    from . import acessorios as ac
+    r = _acessorios_obra(db, obra)
+    fams = []
+    for l in r["linhas"]:
+        if not fams or fams[-1][0] != l["familia"]:
+            fams.append((l["familia"], []))
+        fams[-1][1].append(l)
+    return tpl.TemplateResponse(request, "acessorios_obras.html", {**r, "fams": fams, "fmt": ac.fmt, "aba": "obras", "base": ultima_base(db)})
+
+
+@app.get("/acessorios/obras/excel")
+def acessorios_obras_excel(obra: str = "", db: Session = Depends(get_db)):
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    r = _acessorios_obra(db, obra)
+    r["sel"] or _404()
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Acessórios"
+    cab = ["Família", "Acessório", "Medidas", "Material", "Un.", "Projeto", "Nas fabricadas", "Falta aplicar", "Esta semana", "Próxima semana", "Baixado", "Estoque (geral)"]
+    ws.append([f"Acessórios · {r['sel']}"])
+    ws.append([f"Esta semana {r['nc']['semana'][0]:%d/%m} a {r['nc']['semana'][1]:%d/%m}; próxima {r['nc']['proxsem'][0]:%d/%m} a {r['nc']['proxsem'][1]:%d/%m}. Estoque é o geral da fábrica (todas as obras)."])
+    ws.append([])
+    ws.append(cab)
+    for l in r["linhas"]:
+        ws.append([l["familia"], l["nome"], l["dim"], l["mat"], l["un"], l["projeto"], l["feito"], l["falta"], l["esta"] or None, l["prox"] or None,
+                   l["baixado"] or None, l["saldo"]])
+    w2 = wb.create_sheet("Por peça")
+    w2.append(["Família", "Acessório", "Medidas", "Material", "Un.", "Peça", "Produto", "Por unidade", "Unidades", "Fabricadas", "Falta aplicar"])
+    for l in r["linhas"]:
+        for p in l["pecas"]:
+            w2.append([l["familia"], l["nome"], l["dim"], l["mat"], l["un"], p["nome"], p["produto"], p["por_un"], p["n"], p["feitas"], p["q"] - p["qf"]])
+    azul = PatternFill("solid", fgColor="1F3A5F")
+    for w, linha in ((ws, 4), (w2, 1)):
+        for c in w[linha]:
+            c.font = Font(name="Arial", bold=True, color="FFFFFF")
+            c.fill = azul
+            c.alignment = Alignment(wrap_text=True, vertical="center")
+        for row in w.iter_rows(min_row=linha + 1):
+            for c in row:
+                c.font = Font(name="Arial")
+                if isinstance(c.value, float):
+                    c.number_format = "#,##0.##"
+        w.freeze_panes = w.cell(row=linha + 1, column=3)
+        for col, larg in zip("ABCDEFGHIJKL", (22, 24, 18, 14, 6, 11, 12, 12, 11, 11, 10, 12)):
+            w.column_dimensions[col].width = larg
+    ws["A1"].font = Font(name="Arial", bold=True, size=13)
+    b = io.BytesIO()
+    wb.save(b)
+    nome = re.sub(r"[^A-Za-z0-9_-]+", "_", r["sel"])[:40]
+    return Response(b.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="Acessorios_{nome}.xlsx"'})
 
 
 @app.get("/qualidade/peca/{codigo}")

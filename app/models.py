@@ -386,6 +386,8 @@ class Acessorio(Base):
     nome: Mapped[str] = mapped_column(String(160))
     familia: Mapped[str] = mapped_column(String(60), default="")
     un: Mapped[str] = mapped_column(String(20), default="un")
+    dim: Mapped[str] = mapped_column(String(80), default="")    # medidas do cadastro do Plannix (Dim A x B x C)
+    mat: Mapped[str] = mapped_column(String(80), default="")    # material do cadastro
     minimo: Mapped[float | None] = mapped_column(Float, nullable=True)
     obs: Mapped[str] = mapped_column(String(300), default="")
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
