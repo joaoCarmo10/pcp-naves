@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% block titulo %}Montagem · {{ o.nome }} · {{ p.titulo }} | PCP Naves{% endblock %}
+{% block corpo %}
+<style>
+  .visor svg rect.sem{fill:#fff;stroke:#9a9a9a;stroke-dasharray:8 6}
+  .visor svg rect.sel{fill-opacity:.85;stroke:#111;stroke-width:9}
+  .visor svg rect.apoio{fill-opacity:.85;stroke:#c62828;stroke-width:9}
+  .visor svg rect.sustenta{fill-opacity:.7;stroke:#6a1b9a;stroke-width:8;stroke-dasharray:14 8}
+  .visor svg.focado rect:not(.sel):not(.apoio):not(.sustenta){fill-opacity:.15;stroke-opacity:.3}
+  .visor svg line{pointer-events:none;stroke-linecap:round}
+  .visor svg rect.oculta{display:none}
+  .mt-cont{display:flex;gap:6px;flex-wrap:wrap}
+  .mt-cont button{display:flex;gap:6px;align-items:center;background:#fff;color:var(--texto);border:1px solid var(--linha);padding:4px 8px;font-size:12px}
+  .mt-cont button.on{border-color:#111;box-shadow:inset 0 0 0 1px #111}
+  .mt-cont b{font-variant-numeric:tabular-nums}
+  .mt-bloco{border:1px solid var(--linha);border-radius:8px;padding:8px 10px}
+  .mt-bloco h3{margin:0 0 4px;font-size:14px;display:flex;justify-content:space-between;gap:8px}
+  .mt-bloco h3 span{font-weight:400;color:var(--suave);font-size:12px}
+  .mt-chips{display:flex;flex-wrap:wrap;gap:4px}
+  .mt-chips button{font-size:12px;padding:2px 7px;background:#fff;color:var(--texto);border:1px solid var(--linha)}
+  .mt-chips button i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px}
+  .mt-linha{display:flex;gap:6px;align-items:baseline;font-size:12px;padding:2px 0;border-top:1px solid #f0f0f0}
+  .mt-linha:first-child{border-top:0}
+  .mt-linha button{font-size:12px;padding:1px 6px;background:#fff;color:var(--azul);border:1px solid var(--linha);flex:none}
+  .mt-sel{border:2px solid #111;border-radius:8px;padding:8px 10px}
+  .mt-sel .bt{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .mt-ok{color:#3b6d11;font-weight:600}.mt-trava{color:#c62828;font-weight:600}
+  .mt-edit{background:#fff8e1;border:1px solid #f0c36d;border-radius:6px;padding:6px 8px;font-size:12px;margin-top:6px}
+  .mt-lado{overflow:auto;display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;padding-right:2px}
+</style>
+<p class="sub" style="margin-bottom:4px"><a href="/">Avanço das obras</a> › <a href="/obras/{{ o.id }}">{{ o.nome }}</a> › <a href="/plantas/{{ p.id }}">{{ p.titulo }}</a> ›</p>
+<div style="display:flex;align-items:end;gap:16px;flex-wrap:wrap;margin-bottom:8px">
+  <div style="flex:1;min-width:280px"><h1>Montagem · {{ p.titulo }}</h1>
+    <div class="mt-cont" id="estagios">
+      {% for k, lab, cor in ESTAGIOS %}{% if t.cont.get(k) %}<button type="button" data-e="{{ k }}"><i class="chip" style="background:{{ cor }};margin:0"></i>{{ lab }} <b>{{ t.cont[k] }}</b></button>{% endif %}{% endfor %}
+      {% if t.cont.get('SEM') %}<button type="button" data-e="SEM"><i class="chip" style="background:#fff;border:1px dashed #9a9a9a;margin:0"></i>Sem peça no Plannix <b>{{ t.cont['SEM'] }}</b></button>{% endif %}
+    </div>
+  </div>
+  <a class="botao sec" href="/plantas/{{ p.id }}">Ver fabricação</a>
+</div>
+{% if not fun.tem_dados %}<div class="aviso" style="margin-bottom:8px">Expedição e montagem ainda não chegaram do Plannix: as cores mostram só a fabricação (a fabricar, programada, no pátio). Instale a atualização 14 no notebook da fábrica e rode o <b>rodar_agora.bat</b>.</div>{% endif %}
+<p class="meta" style="margin:0 0 8px">Clique numa peça: em <b style="color:#c62828">vermelho</b> o que ela precisa montado antes (apoios), em <b style="color:#6a1b9a">roxo tracejado</b> o que depende dela. As ligações são deduzidas pela posição das etiquetas (viga nos pilares do alinhamento, laje nas vigas do vão){% if pode %} e o PCP corrige o que sair errado{% endif %}.
+  A posição de cada código é indicativa: com várias peças de mesmo nome, as mais avançadas ocupam as primeiras etiquetas da folha.{% if t.listas %} {{ t.listas }} etiqueta(s) de quadros/listas da prancha ficaram de fora.{% endif %}</p>
+<div class="planta-layout">
+  <div class="visor" id="visor">
+    <div class="ctrl"><button type="button" data-z="1.25" aria-label="Aproximar">+</button><button type="button" data-z="0.8" aria-label="Afastar">−</button><button type="button" id="ajustar">Ajustar</button></div>
+    <div class="palco" id="palco" style="width:{{ w }}px;height:{{ h }}px">
+      <img src="/plantas/{{ p.id }}/imagem" width="{{ w }}" height="{{ h }}" alt="Planta {{ p.titulo }}">
+      <svg id="svg" viewBox="0 0 {{ w }} {{ h }}" width="{{ w }}" height="{{ h }}">
+        {% for m in t.marcas %}<rect data-i="{{ loop.index0 }}" data-e="{{ m.e }}" x="{{ m.x }}" y="{{ m.y }}" width="{{ m.w }}" height="{{ m.h }}"{% if m.e == 'SEM' %} class="sem"{% else %} fill="{{ COR[m.e] }}" stroke="{{ COR[m.e] }}"{% endif %}><title>{{ m.dica }}</title></rect>{% endfor %}
+        <g id="lig"></g>
+      </svg>
+    </div>
+  </div>
+  <div class="lado">
+    {% if flash %}<div class="aviso ok">{{ flash }}</div>{% endif %}
+    <div class="linha" style="display:flex;gap:8px;margin:0">
+      <input type="search" id="busca" placeholder="Buscar peça (ex.: V12)" aria-label="Buscar peça" style="flex:1">
+    </div>
+    <div class="mt-lado">
+      <div class="mt-sel" id="sel" hidden></div>
+      <div id="recalc" class="aviso" hidden>Ligações alteradas. <button type="button" id="btRecalc">Recalcular frente e gargalos</button></div>
+
+      <div class="mt-bloco">
+        <h3>Frente de montagem <span>na obra, apoios montados</span></h3>
+        {% if t.an.frente %}<div class="mt-chips">{% for i, f in t.an.frente %}{% set m = t.marcas[i] %}<button type="button" data-i="{{ i }}"><i style="background:{{ COR[m.e] }}"></i>{{ m.p }}</button>{% endfor %}</div>
+        {% else %}<p class="meta" style="margin:0">Nenhuma peça na obra esperando só a montagem.</p>{% endif %}
+      </div>
+
+      <div class="mt-bloco">
+        <h3>Travadas na obra <span>chegaram, mas falta apoio</span></h3>
+        {% if t.an.travadas %}{% for i, f in t.an.travadas %}{% set m = t.marcas[i] %}
+          <div class="mt-linha"><button type="button" data-i="{{ i }}">{{ m.p }}</button><span>falta {% for d in f %}<b>{{ t.marcas[d].p }}</b> ({{ ROTULO[t.marcas[d].e]|lower }}){{ ', ' if not loop.last }}{% endfor %}</span></div>
+        {% endfor %}{% else %}<p class="meta" style="margin:0">Nenhuma.</p>{% endif %}
+      </div>
+
+      <div class="mt-bloco">
+        <h3>Gargalos <span>não montadas que mais seguram outras</span></h3>
+        {% if t.an.gargalos %}{% for i, n in t.an.gargalos %}{% set m = t.marcas[i] %}
+          <div class="mt-linha"><button type="button" data-i="{{ i }}">{{ m.p }}</button><span><i class="chip" style="background:{{ COR[m.e] }}"></i>{{ ROTULO[m.e]|lower }} · segura <b>{{ n }}</b> peça(s)</span></div>
+        {% endfor %}{% else %}<p class="meta" style="margin:0">Nenhum.</p>{% endif %}
+      </div>
+
+      <div class="mt-bloco">
+        <h3>Pode ir para a obra <span>apoios já montados · {{ t.an.chegar|length }}</span></h3>
+        {% if t.an.chegar %}
+        <div class="mt-chips" id="chegar">{% for i, f in t.an.chegar %}{% set m = t.marcas[i] %}<button type="button" data-i="{{ i }}" title="{{ ROTULO[m.e] }}"><i style="background:{{ COR[m.e] }}"></i>{{ m.p }}</button>{% endfor %}</div>
+        <p class="meta" style="margin:4px 0 0">Cor = onde a peça está hoje. As do pátio e com carga programada são as próximas a expedir sem travar a montagem.</p>
+        {% else %}<p class="meta" style="margin:0">Nenhuma.</p>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function(){
+  const M={{ t.marcas|tojson }}, PODE={{ 'true' if pode else 'false' }}, PID={{ p.id }};
+  const ROT={{ ROTULO|tojson }}, COR={{ COR|tojson }}; ROT.SEM='Sem peça no Plannix'; COR.SEM='#ffffff';
+  const ORD={{ ESTAGIOS|map(attribute='0')|list|tojson }};
+  let DEP={}; const D0={{ t.dep|tojson }}; for(const k in D0) DEP[+k]=D0[k].slice();
+  const visor=document.getElementById('visor'), palco=document.getElementById('palco'), svg=document.getElementById('svg'), lig=document.getElementById('lig');
+  const W={{ w }}, H={{ h }}, CHAVE='mont_vista_'+PID;
+  let z=1, x=0, y=0;
+  function aplicar(){palco.style.transform=`translate(${x}px,${y}px) scale(${z})`;}
+  function ajustar(){const r=visor.getBoundingClientRect(); z=Math.min(r.width/W,r.height/H); x=(r.width-W*z)/2; y=(r.height-H*z)/2; aplicar();}
+  function zoomEm(f,cx,cy){const nz=Math.min(4,Math.max(0.1,z*f)); x=cx-(cx-x)*nz/z; y=cy-(cy-y)*nz/z; z=nz; aplicar();}
+  visor.addEventListener('wheel',e=>{e.preventDefault(); const r=visor.getBoundingClientRect(); zoomEm(e.deltaY<0?1.15:0.87,e.clientX-r.left,e.clientY-r.top);},{passive:false});
+  let arr=null, moveu=false;
+  palco.addEventListener('pointerdown',e=>{if(e.target.tagName==='rect')return; arr={sx:e.clientX-x,sy:e.clientY-y,ox:e.clientX,oy:e.clientY}; moveu=false; palco.classList.add('arrastando'); palco.setPointerCapture(e.pointerId);});
+  palco.addEventListener('pointermove',e=>{if(!arr)return; if(Math.abs(e.clientX-arr.ox)+Math.abs(e.clientY-arr.oy)>4)moveu=true; x=e.clientX-arr.sx; y=e.clientY-arr.sy; aplicar();});
+  palco.addEventListener('pointerup',()=>{if(arr&&!moveu)selecionar(null); arr=null; palco.classList.remove('arrastando');});
+  document.querySelectorAll('.ctrl [data-z]').forEach(b=>b.onclick=()=>{const r=visor.getBoundingClientRect(); zoomEm(+b.dataset.z,r.width/2,r.height/2);});
+  document.getElementById('ajustar').onclick=ajustar;
+  window.addEventListener('resize',ajustar);
+  let salvo=null; try{salvo=JSON.parse(sessionStorage.getItem(CHAVE)||'null'); sessionStorage.removeItem(CHAVE);}catch(e){}
+  if(salvo){z=salvo.z; x=salvo.x; y=salvo.y; aplicar();} else ajustar();
+
+  const rects=[...svg.querySelectorAll('rect')];
+  const filhos=()=>{const f={}; for(const i in DEP) for(const d of DEP[i]) (f[d]=f[d]||[]).push(+i); return f;};
+  const centro=i=>[M[i].x+M[i].w/2, M[i].y+M[i].h/2];
+  const nome=i=>M[i].p, est=i=>ROT[M[i].e]||M[i].e;
+  let sel=null, editar=false;
+  const painel=document.getElementById('sel');
+  function linha(a,b,cor,tr){const [x1,y1]=centro(a),[x2,y2]=centro(b); const l=document.createElementNS('http://www.w3.org/2000/svg','line');
+    l.setAttribute('x1',x1);l.setAttribute('y1',y1);l.setAttribute('x2',x2);l.setAttribute('y2',y2);l.setAttribute('stroke',cor);l.setAttribute('stroke-width',6);
+    if(tr)l.setAttribute('stroke-dasharray','16 10'); lig.appendChild(l);}
+  function botao(i){const c=COR[M[i].e]; return `<button type="button" data-i="${i}" title="${est(i)}"><i style="background:${c};${M[i].e==='SEM'?'border:1px dashed #999':''}"></i>${nome(i)}</button>`;}
+  function selecionar(i){
+    sel=i; lig.innerHTML=''; rects.forEach(r=>r.classList.remove('sel','apoio','sustenta')); svg.classList.toggle('focado',i!==null);
+    if(i===null){painel.hidden=true; editar=false; return;}
+    const ap=DEP[i]||[], su=filhos()[i]||[];
+    rects[i].classList.add('sel'); ap.forEach(d=>{rects[d].classList.add('apoio'); linha(i,d,'#c62828',false);}); su.forEach(d=>{rects[d].classList.add('sustenta'); linha(i,d,'#6a1b9a',true);});
+    const falta=ap.filter(d=>M[d].e!=='MONT'&&M[d].e!=='SEM');
+    let st='';
+    if(M[i].e==='MONT') st='<span class="mt-ok">Montada</span>';
+    else if(M[i].e==='SEM') st='<span class="meta">Sem peça do Plannix nesta etiqueta</span>';
+    else if(!falta.length) st=`<span class="mt-ok">${ap.length?'Apoios montados':'Não depende de outra peça'}</span>${M[i].e==='OBRA'?': pode montar':': pode ir para a obra'}`;
+    else st=`<span class="mt-trava">Travada</span>: falta montar ${falta.map(d=>`<b>${nome(d)}</b> (${est(d).toLowerCase()})`).join(', ')}`;
+    painel.innerHTML=`<div style="display:flex;justify-content:space-between;gap:6px"><b style="font-size:15px">${nome(i)}</b><button type="button" class="sec" id="fechar" style="padding:1px 8px">×</button></div>
+      <div class="meta">${M[i].dica}</div><div style="margin-top:4px">${st}</div>
+      <div style="margin-top:6px;font-size:12px"><b style="color:#c62828">Apoia em</b> (${ap.length}): <span class="mt-chips" style="display:inline-flex">${ap.map(botao).join('')||'<span class="meta">nenhuma</span>'}</span></div>
+      <div style="margin-top:4px;font-size:12px"><b style="color:#6a1b9a">Sustenta</b> (${su.length}): <span class="mt-chips" style="display:inline-flex">${su.map(botao).join('')||'<span class="meta">nenhuma</span>'}</span></div>
+      ${PODE?`<div class="bt"><button type="button" class="sec" id="btEditar">${editar?'Concluir correção':'Corrigir apoios desta peça'}</button></div>`:''}
+      ${editar?`<div class="mt-edit">Clique na planta numa peça para <b>ligar</b> como apoio de ${nome(i)} (ou <b>desligar</b>, se já for). Clique em ${nome(i)} para terminar.</div>`:''}`;
+    painel.hidden=false;
+    painel.querySelector('#fechar').onclick=()=>selecionar(null);
+    const be=painel.querySelector('#btEditar'); if(be) be.onclick=()=>{editar=!editar; selecionar(i);};
+    painel.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{centrar(+b.dataset.i); selecionar(+b.dataset.i);});
+  }
+  function centrar(i){const b=visor.getBoundingClientRect(); z=Math.max(z,0.5); const [cx,cy]=centro(i); x=b.width/2-cx*z; y=b.height/2-cy*z; aplicar();}
+  async function alternar(de,para){
+    const r=await fetch(`/plantas/${PID}/ligacao`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({de:M[de].k,para:M[para].k})});
+    const j=await r.json().catch(()=>({ok:false,erro:'Falha ao gravar.'}));
+    if(!j.ok){alert(j.erro||'Falha ao gravar.'); return;}
+    const a=DEP[de]||[]; DEP[de]=j.feito==='ligada'?[...new Set([...a,para])]:a.filter(d=>d!==para);
+    document.getElementById('recalc').hidden=false; selecionar(de);
+  }
+  rects.forEach((r,i)=>r.addEventListener('click',()=>{
+    if(editar&&sel!==null){ if(i===sel){editar=false; selecionar(i);} else alternar(sel,i); return; }
+    selecionar(sel===i?null:i);
+  }));
+  document.querySelectorAll('.mt-bloco [data-i]').forEach(b=>b.onclick=()=>{const i=+b.dataset.i; editar=false; centrar(i); selecionar(i);});
+  document.getElementById('btRecalc').onclick=()=>{try{sessionStorage.setItem(CHAVE,JSON.stringify({z,x,y}));}catch(e){} location.reload();};
+  // filtros: estágio (botões do topo) e busca
+  const ativos=new Set(); const busca=document.getElementById('busca');
+  function filtrar(){const q=busca.value.trim().toUpperCase();
+    rects.forEach((r,i)=>r.classList.toggle('oculta',(ativos.size&&!ativos.has(M[i].e))||(q&&!M[i].p.toUpperCase().includes(q))));}
+  document.querySelectorAll('#estagios button').forEach(b=>b.onclick=()=>{const e=b.dataset.e; ativos.has(e)?ativos.delete(e):ativos.add(e); b.classList.toggle('on',ativos.has(e)); filtrar();});
+  busca.oninput=filtrar;
+  busca.onkeydown=e=>{if(e.key!=='Enter')return; const q=busca.value.trim().toUpperCase(); const i=M.findIndex(m=>m.p.toUpperCase()===q)>=0?M.findIndex(m=>m.p.toUpperCase()===q):M.findIndex(m=>m.p.toUpperCase().includes(q)); if(i>=0){centrar(i); selecionar(i);}};
+  // "pode ir para a obra": mais adiantadas primeiro (carga programada, pátio, programada, a fabricar)
+  const ch=document.getElementById('chegar');
+  if(ch){[...ch.children].sort((a,b)=>ORD.indexOf(M[+b.dataset.i].e)-ORD.indexOf(M[+a.dataset.i].e)).forEach(b=>ch.appendChild(b));}
+})();
+</script>
+{% endblock %}

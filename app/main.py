@@ -129,7 +129,7 @@ async def contato_do_pc(request: Request, call_next):
     """Toda chamada aceita do PC da fábrica (Plannix, Autodoc, pranchas) conta como contato, mesmo quando os dados não
     mudaram. Guarda também a hora do relógio do notebook (cabeçalho X-PC-Hora), quando o script manda."""
     resp = await call_next(request)
-    if request.url.path.startswith(("/api/plannix", "/api/autodoc", "/api/complementos", "/api/email", "/api/aco")) and resp.status_code < 400:
+    if request.url.path.startswith(("/api/plannix", "/api/autodoc", "/api/complementos", "/api/email", "/api/aco", "/api/montagem")) and resp.status_code < 400:
         try:
             with SessionLocal() as db:
                 _cfg_grava(db, "pc_contato", datetime.now(plannix.BAHIA).replace(tzinfo=None).isoformat(timespec="seconds"))
@@ -151,7 +151,7 @@ async def exige_login(request: Request, call_next):
     request.state.usuario = None
     request.state.niveis = {m: 2 for m in acesso.MODULOS}
     request.state.nivel_pagina = 2
-    if not SENHA or caminho.startswith(("/static", "/login", "/saude", "/armador/", "/api/plannix", "/api/autodoc", "/api/complementos", "/api/email", "/api/aco")):
+    if not SENHA or caminho.startswith(("/static", "/login", "/saude", "/armador/", "/api/plannix", "/api/autodoc", "/api/complementos", "/api/email", "/api/aco", "/api/montagem")):
         return await call_next(request)
     quer_json = "application/json" in request.headers.get("content-type", "") or request.headers.get("accept", "").startswith("application/json")
     with SessionLocal() as db:
@@ -312,7 +312,7 @@ def importar_form(request: Request, db: Session = Depends(get_db)):
     return tpl.TemplateResponse(request, "importar.html", {"imps": imps, "msg": request.query_params.get("msg"), "erro": request.query_params.get("erro"),
                                                            "sync": _sync_status(db), "admin": (u is None) or u.admin, "ad": _autodoc_status(db), "conf": _conf_auto(db),
         "compl": json.loads(_cfg(db, "complementos_banco") or "null"), "compl_tipos": fch.resumo_tipos(db),
-        "aco_b": json.loads(_cfg(db, "aco_banco") or "null"), "aco_erro": json.loads(_cfg(db, "aco_erro") or "null"),
+        "aco_b": json.loads(_cfg(db, "aco_banco") or "null"), "mont_b": json.loads(_cfg(db, "montagem_banco") or "null"), "mont_erro": json.loads(_cfg(db, "montagem_erro") or "null"), "aco_erro": json.loads(_cfg(db, "aco_erro") or "null"),
                                                            "base": ultima_base(db)})
 
 
@@ -885,8 +885,9 @@ def obra(request: Request, obra_id: int, db: Session = Depends(get_db)):
     bruto = unidades_da_obra(db, o.id, escopo=False)
     fora = {n: len(us) - (st[n].total if n in st else 0) for n, us in bruto.items()}
     fora = {n: k for n, k in fora.items() if k > 0}
+    from . import montagem as mt
     return tpl.TemplateResponse(request, "obra.html", {"o": o, "r": resumo(st), "prod": por_produto(st), "plantas": pl,
-                                                       "base": ultima_base(db), "fora": fora})
+                                                       "base": ultima_base(db), "fora": fora, "fun": mt.funil(db, o.id)})
 
 
 @app.post("/obras/{obra_id}")
@@ -948,6 +949,90 @@ def planta_ver(request: Request, pid: int, db: Session = Depends(get_db)):
         "sem": sum(s.sem for s in stf.values()), "nao_desenhadas": sum(s.nao_desenhadas for s in stf.values()), "LEGENDA": LEGENDA_UNID,
         "tipos": tipos_da_folha(atrib, unidades_da_obra(db, p.obra_id), set(p.tipos_fora or [])),
         "irmas": list(db.scalars(select(Obra).where(Obra.sigla == p.obra.sigla, Obra.id != p.obra_id).order_by(Obra.nome)))})
+
+
+@app.get("/plantas/{pid}/montagem", response_class=HTMLResponse)
+def planta_montagem(request: Request, pid: int, db: Session = Depends(get_db)):
+    """Montagem na planta: estágio de cada peça (do pátio à montagem), quem apoia em quem, frente e gargalos."""
+    from . import montagem as mt
+    p = db.get(Planta, pid) or _404()
+    _garantir_marcas(db, p)
+    caminho = DATA_DIR / p.arquivo
+    png, zoom = plantas.imagem_base(caminho, p.id)
+    t = mt.tela(db, p, caminho, zoom, _atrib_obra(db, p.obra)[p.id])
+    return tpl.TemplateResponse(request, "planta_montagem.html", {
+        "p": p, "o": p.obra, "t": t, "w": round(p.largura * zoom), "h": round(p.altura * zoom), "ESTAGIOS": mt.ESTAGIOS,
+        "COR": mt.COR, "ROTULO": mt.ROTULO, "fun": mt.funil(db, p.obra_id), "base": ultima_base(db),
+        "pode": request.state.nivel_pagina >= 2, "flash": request.session.pop("flash", None)})
+
+
+@app.post("/plantas/{pid}/ligacao")
+async def planta_ligacao(request: Request, pid: int, db: Session = Depends(get_db)):
+    """Corrige uma ligação de montagem: 'de' passa a depender (ou deixa de depender) de 'para'."""
+    from . import montagem as mt
+    p = db.get(Planta, pid) or _404()
+    j = await request.json()
+    de, para = str(j.get("de", ""))[:120], str(j.get("para", ""))[:120]
+    caminho = DATA_DIR / p.arquivo
+    png, zoom = plantas.imagem_base(caminho, p.id)
+    t = mt.tela(db, p, caminho, zoom, _atrib_obra(db, p.obra)[p.id])
+    idx = {m["k"]: i for i, m in enumerate(t["marcas"])}
+    if de not in idx or para not in idx or de == para:
+        return JSONResponse({"ok": False, "erro": "Peça não encontrada nesta planta."}, status_code=400)
+    existe = idx[para] in t["dep"].get(idx[de], [])
+    p.ligacoes, feito = mt.alternar_ligacao(p.ligacoes, de, para, existe, idx[para] in t["dep0"].get(idx[de], []))
+    db.commit()
+    return {"ok": True, "feito": feito}
+
+
+@app.post("/plantas/{pid}/ligacoes/limpar")
+def planta_ligacoes_limpar(request: Request, pid: int, db: Session = Depends(get_db)):
+    p = db.get(Planta, pid) or _404()
+    p.ligacoes = None
+    db.commit()
+    _flash(request, "Ligações voltaram para as deduzidas pela planta.")
+    return RedirectResponse(f"/plantas/{pid}/montagem", status_code=303)
+
+
+@app.post("/api/montagem")
+async def montagem_automatica(request: Request, db: Session = Depends(get_db)):
+    """Expedição e montagem de cada peça, lidas do banco do Plannix pelo notebook (montagem.sql)."""
+    import gzip
+    from . import montagem as mt
+    if not _token_pc_ok(request, db):
+        return JSONResponse({"ok": False, "erro": "Token inválido. Gere um novo em Importar dados."}, status_code=401)
+    conteudo = await request.body()
+    if request.headers.get("content-encoding", "") == "gzip":
+        conteudo = gzip.decompress(conteudo)
+    try:
+        r = mt.importar(db, conteudo)
+    except Exception as e:
+        db.rollback()
+        return JSONResponse({"ok": False, "erro": str(e)[:300]}, status_code=400 if isinstance(e, ValueError) else 500)
+    _cfg_grava(db, "montagem_banco", json.dumps({"quando": datetime.now(plannix.BAHIA).strftime("%d/%m/%Y %H:%M"), **r}, ensure_ascii=False))
+    _cfg_grava(db, "montagem_erro", "")
+    db.commit()
+    return {"ok": True, **r}
+
+
+@app.post("/api/montagem/erro")
+async def montagem_erro(request: Request, db: Session = Depends(get_db)):
+    """O notebook não conseguiu rodar a montagem.sql: guarda o erro e as colunas das tabelas para corrigir a consulta."""
+    import gzip
+    if not _token_pc_ok(request, db):
+        return JSONResponse({"ok": False, "erro": "Token inválido."}, status_code=401)
+    conteudo = await request.body()
+    if request.headers.get("content-encoding", "") == "gzip":
+        conteudo = gzip.decompress(conteudo)
+    try:
+        j = json.loads(conteudo.decode("utf-8"))
+    except Exception:
+        j = {"erro": conteudo.decode("latin-1")[:500]}
+    _cfg_grava(db, "montagem_erro", json.dumps({"quando": datetime.now(plannix.BAHIA).strftime("%d/%m/%Y %H:%M"),
+                                                "erro": str(j.get("erro", ""))[:1000], "colunas": str(j.get("colunas", ""))[:60000]},
+                                               ensure_ascii=False))
+    db.commit()
+    return {"ok": True}
 
 
 @app.post("/plantas/{pid}/obra")

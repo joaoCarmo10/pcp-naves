@@ -55,6 +55,18 @@ def migrar():
     if "pecas" in insp.get_table_names() and "data_baixa" not in {c["name"] for c in insp.get_columns("pecas")}:
         with engine.begin() as cx:
             cx.execute(text("ALTER TABLE pecas ADD COLUMN data_baixa DATE"))
+    if "pecas" in insp.get_table_names():
+        cols = {c["name"] for c in insp.get_columns("pecas")}
+        novas = (("data_carga", "DATE"), ("num_carga", "VARCHAR(20)"), ("data_expedida", "DATE"), ("data_descarga", "DATE"),
+                 ("data_montada", "DATE"), ("montada", "BOOLEAN DEFAULT FALSE"), ("data_plano_montagem", "DATE"),
+                 ("ordem_montagem", "INTEGER"))
+        with engine.begin() as cx:
+            for col, tipo in novas:
+                if col not in cols:
+                    cx.execute(text(f"ALTER TABLE pecas ADD COLUMN {col} {tipo}"))
+    if "plantas" in insp.get_table_names() and "ligacoes" not in {c["name"] for c in insp.get_columns("plantas")}:
+        with engine.begin() as cx:
+            cx.execute(text("ALTER TABLE plantas ADD COLUMN ligacoes JSON"))
     if "pecas" in insp.get_table_names() and "etapa" not in {c["name"] for c in insp.get_columns("pecas")}:
         with engine.begin() as cx:
             cx.execute(text("ALTER TABLE pecas ADD COLUMN etapa VARCHAR(80) DEFAULT ''"))

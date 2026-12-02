@@ -42,6 +42,15 @@ class Peca(Base):
     taxa_aco_prot: Mapped[float | None] = mapped_column(Float, nullable=True)  # kg/m³ (Plannix)
     modelo_protensao: Mapped[str] = mapped_column(String(60), default="")
     peso_aco_frouxo: Mapped[float | None] = mapped_column(Float, nullable=True)  # kg por peça (Plannix)
+    # expedição e montagem (Plannix, montagem.sql)
+    data_carga: Mapped[date | None] = mapped_column(Date, nullable=True)        # carga programada
+    num_carga: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    data_expedida: Mapped[date | None] = mapped_column(Date, nullable=True)
+    data_descarga: Mapped[date | None] = mapped_column(Date, nullable=True)     # chegou na obra
+    data_montada: Mapped[date | None] = mapped_column(Date, nullable=True)
+    montada: Mapped[bool] = mapped_column(Boolean, default=False)
+    data_plano_montagem: Mapped[date | None] = mapped_column(Date, nullable=True)
+    ordem_montagem: Mapped[int | None] = mapped_column(Integer, nullable=True)
     atualizada_em: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     obra: Mapped[Obra] = relationship(back_populates="pecas")
 
@@ -126,6 +135,7 @@ class Planta(Base):
     altura: Mapped[float] = mapped_column(Float, default=0)
     rotacao: Mapped[int] = mapped_column(Integer, default=0)
     marcas: Mapped[list] = mapped_column(JSON, default=list)              # [{"peca": "VR13", "r": [x0,y0,x1,y1]}, ...]
+    ligacoes: Mapped[dict | None] = mapped_column(JSON, nullable=True)    # ajustes manuais de "quem apoia em quem" (montagem)
     eixos: Mapped[list | None] = mapped_column(JSON, nullable=True)       # [[número, x], ...] lidos dos balões da planta
     area: Mapped[dict | None] = mapped_column(JSON, nullable=True)        # {"de": 1, "ate": 25, "x0": .., "x1": ..}: só isso é nosso
     tipos_fora: Mapped[list | None] = mapped_column(JSON, nullable=True)  # tipos "item|produto|seção" de outra estrutura com o mesmo nome

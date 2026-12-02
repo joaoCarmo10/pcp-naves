@@ -1774,3 +1774,102 @@ def test_config_aceita_texto_longo():
     from sqlalchemy import Text
     from app.models import Config
     assert isinstance(Config.__table__.c.valor.type, Text)
+
+
+def test_montagem_dependencias_deduzidas():
+    """Viga apoia nos pilares do alinhamento; laje nas vigas do vão; análise de frente, travadas e gargalos."""
+    from app import montagem as mt
+
+    def mk(p, cx, cy, vert=False):
+        w, h = (20, 80) if vert else (80, 20)
+        return dict(p=p, x=cx - w / 2, y=cy - h / 2, w=w, h=h)
+    ms = [mk("P1", 100, 100), mk("P2", 700, 100), mk("P3", 100, 700), mk("P4", 700, 700),
+          mk("V1", 400, 100), mk("V2", 400, 700), mk("L1", 400, 400, vert=True)]
+    prod = {"P1": "PILAR", "P2": "PILAR", "P3": "PILAR", "P4": "PILAR", "V1": "VIGA", "V2": "VIGA", "L1": "LAJE ALVEOLAR"}
+    dep = mt.deduzir(ms, prod)
+    assert sorted(dep[4]) == [0, 1] and sorted(dep[5]) == [2, 3] and sorted(dep[6]) == [4, 5]
+    for m, e in zip(ms, ["MONT", "MONT", "MONT", "MONT", "MONT", "OBRA", "OBRA"]):
+        m["e"] = e
+    an = mt.analisar(ms, dep)
+    assert [i for i, _ in an["frente"]] == [5]
+    assert an["travadas"] == [(6, [5])]
+    assert an["gargalos"][0] == (5, 1)
+    # lista/quadro da prancha (nomes empilhados na mesma coluna) não entra
+    q = [dict(p=f"V{i}", x=2000, y=100 + 18 * i, w=60, h=14) for i in range(8)]
+    assert mt.listas(ms + q) == set(range(len(ms), len(ms) + 8))
+    # ajuste manual: desliga uma ligação deduzida e liga outra; voltar ao estado da planta limpa o ajuste
+    k = [mt.chave_marca(m) for m in ms]
+    lig, f = mt.alternar_ligacao(None, k[6], k[4], True, True)
+    assert f == "desligada" and lig == {k[6]: {"mais": [], "menos": [k[4]]}}
+    assert sorted(mt.aplicar_ligacoes(ms, dep, lig)[6]) == [5]
+    lig, f = mt.alternar_ligacao(lig, k[6], k[4], False, True)
+    assert f == "ligada" and lig == {}
+    lig, f = mt.alternar_ligacao(lig, k[6], k[0], False, False)
+    assert sorted(mt.aplicar_ligacoes(ms, dep, lig)[6]) == [0, 4, 5]
+
+
+def test_montagem_do_banco_e_planta(cliente, tmp_path):
+    """montagem.sql pelo notebook: estágio de cada peça; tela de montagem da planta; funil na obra; erro diagnosticado."""
+    import gzip, hashlib, json
+    from sqlalchemy import select
+    from app.db import SessionLocal
+    from app.models import Config, Obra, Peca, Planta
+    cliente.post("/importar", files={"arquivo": ("obra.xls", COMPLETA)})
+    db = SessionLocal()
+    db.add(Config(chave="sync_token", valor=hashlib.sha256(b"tk").hexdigest()))
+    db.commit()
+    o = db.scalar(select(Obra))
+    doc = pymupdf.open()
+    pg = doc.new_page(width=842, height=595)
+    for x, t in ((100, "P1"), (300, "VR1"), (500, "P2")):
+        pg.insert_text((x, 300), t, fontsize=14)
+    pdf = tmp_path / "pav.pdf"
+    doc.save(pdf)
+    cliente.post(f"/obras/{o.id}/plantas", data={"titulo": "Pavimento 01"}, files={"arquivo": ("pav.pdf", pdf.read_bytes())})
+    pid = db.scalar(select(Planta)).id
+    h = cliente.get(f"/plantas/{pid}/montagem").text
+    assert "Montagem · Pavimento 01" in h and "ainda não chegaram do Plannix" in h
+
+    cab = "Código\tData carga\tCarga\tData expedida\tData descarga\tData montada\tMontada\tData plano montagem\tOrdem montagem"
+    tsv_ = "\n".join([cab, "1003\t2026-11-20\t15\t2026-11-20\t2026-11-21\t2026-11-22\t1\t2026-11-22\t1",
+                      "1004\t2026-11-20\t15\t2026-11-20\t2026-11-21\t\t0\t2026-11-23\t2",
+                      "1001\t2026-12-01\t16\t2026-12-01\t\t\t0\t\t"]) + "\n"
+    ruim = cliente.post("/api/montagem", content=gzip.compress(tsv_.encode("latin-1")), headers={"Authorization": "Bearer x", "Content-Encoding": "gzip"})
+    assert ruim.status_code == 401
+    r = cliente.post("/api/montagem", content=gzip.compress(tsv_.encode("latin-1")), headers={"Authorization": "Bearer tk", "Content-Encoding": "gzip"}).json()
+    assert r["ok"] and r["montadas"] == 1 and r["na_obra"] == 2 and r["expedidas"] == 3
+    db = SessionLocal()
+    p = {x.codigo: x for x in db.scalars(select(Peca))}
+    assert p["1003"].montada and p["1004"].data_descarga and not p["1004"].montada and p["1001"].num_carga == "16"
+    from app import montagem as mt
+    assert [mt.estagio(p[c]) for c in ("1003", "1004", "1001", "1002")] == ["MONT", "OBRA", "EXP", "FALTA"]
+
+    h = cliente.get(f"/plantas/{pid}/montagem").text
+    assert "ainda não chegaram" not in h
+    dados = json.loads(h.split("const M=")[1].split(", PODE=")[0])
+    nomes = {m["p"]: m for m in dados}
+    assert nomes["P1"]["e"] == "MONT" and nomes["P2"]["e"] == "OBRA" and nomes["VR1"]["e"] == "EXP"
+    # viga entre os pilares: apoia nos dois; P2 (na obra, sem depender de ninguém) é frente de montagem
+    dep = json.loads(h.split("const D0=")[1].split(";")[0])
+    iv = next(i for i, m in enumerate(dados) if m["p"] == "VR1")
+    assert sorted(dados[d]["p"] for d in dep[str(iv)]) == ["P1", "P2"]
+    assert "Frente de montagem" in h and 'data-i="' in h
+    # o PCP desliga o apoio P1 da viga
+    j = cliente.post(f"/plantas/{pid}/ligacao", json={"de": nomes["VR1"]["k"], "para": nomes["P1"]["k"]}).json()
+    assert j == {"ok": True, "feito": "desligada"}
+    h = cliente.get(f"/plantas/{pid}/montagem").text
+    dep = json.loads(h.split("const D0=")[1].split(";")[0])
+    assert [dados[d]["p"] for d in dep[str(iv)]] == ["P2"]
+    assert cliente.post(f"/plantas/{pid}/ligacao", json={"de": "X@1,1", "para": nomes["P1"]["k"]}).status_code == 400
+    cliente.post(f"/plantas/{pid}/ligacoes/limpar")
+    assert SessionLocal().get(Planta, pid).ligacoes is None
+
+    ho = cliente.get(f"/obras/{o.id}").text
+    assert "Expedição e montagem" in ho and f"/plantas/{pid}/montagem" in ho and "expedidas, sem descarga" in ho
+    assert "montadas" in cliente.get("/importar").text
+
+    e = cliente.post("/api/montagem/erro", content=gzip.compress(json.dumps({"erro": "Invalid column name 'NUMCARGA'.", "colunas": "Tabela\tColuna\nLGCARGA\tCODCARGA"}).encode()),
+                     headers={"Authorization": "Bearer tk", "Content-Encoding": "gzip"})
+    assert e.json()["ok"]
+    hi = cliente.get("/importar").text
+    assert "Invalid column name" in hi and "CODCARGA" in hi

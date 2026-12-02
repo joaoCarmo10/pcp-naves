@@ -11,6 +11,7 @@
     <div class="kpi"><b>{{ r.programadas }}</b><span>programadas</span></div>
     {% if r.atrasadas %}<div class="kpi"><b style="color:{{ CORES['ATRASO'] }}">{{ r.atrasadas }}</b><span>atrasadas</span></div>{% endif %}
   </div>
+  <a class="botao sec" href="/plantas/{{ p.id }}/montagem">Montagem</a>
   <a class="botao" href="/plantas/{{ p.id }}/a2.pdf" target="_blank">Gerar PDF A2</a>
 </div>
 <p class="meta" style="margin:-4px 0 8px">Cada etiqueta pintada é uma peça (código) diferente do Plannix, sem repetir na folha: a quantidade é exata, a posição de cada código é indicativa. Peças com mesmo nome em pavimentos diferentes recebem códigos diferentes; só o pilar, que aparece em todas as plantas, repete o código (é a mesma peça).

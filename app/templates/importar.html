@@ -55,6 +55,9 @@
   <p style="margin:6px 0 0"><b>Aço por bitola:</b> {% if aco_b %}lido do banco em {{ aco_b.quando }}: {{ aco_b.pecas }} peças, {{ aco_b.bitolas|length }} tipos de aço ({{ aco_b.bitolas|join(', ') }}).
     Conferência com o peso de aço da peça ({{ aco_b.modo }}): <b>{{ aco_b.conf_ok }}</b> batem{% if aco_b.conf_dif %}, <b style="color:#c62828">{{ aco_b.conf_dif }} diferentes</b> <span class="meta">(ex.: {{ aco_b.conf_ex|join('; ') }})</span>{% endif %}.
     {% else %}ainda não chegou: o notebook precisa da atualização com o aco.sql.{% endif %}</p>
+  <p style="margin:6px 0 0"><b>Expedição e montagem:</b> {% if mont_b %}lidas do banco em {{ mont_b.quando }}: {{ mont_b.pecas }} peças com informação, {{ mont_b.carga }} com carga, {{ mont_b.expedidas }} expedidas, {{ mont_b.na_obra }} na obra, {{ mont_b.montadas }} montadas.
+    {% else %}ainda não chegaram: o notebook precisa da atualização com o montagem.sql.{% endif %}</p>
+  {% if mont_erro %}<details style="margin-top:4px"><summary style="color:#c62828">Última leitura da montagem falhou em {{ mont_erro.quando }}: {{ mont_erro.erro }}</summary><pre style="white-space:pre-wrap;font-size:11px;max-height:300px;overflow:auto">{{ mont_erro.colunas }}</pre></details>{% endif %}
   {% if aco_erro %}<details style="margin-top:4px"><summary style="color:#c62828">Última leitura do aço falhou em {{ aco_erro.quando }}: {{ aco_erro.erro }}</summary><pre style="white-space:pre-wrap;font-size:11px">{{ aco_erro.onde }}</pre></details>{% endif %}
   {% if compl_tipos %}<details style="margin-top:6px"><summary>Tipos de complemento no Plannix ({{ compl_tipos|length }})</summary>
   <table class="tab" style="margin-top:6px"><thead><tr><th>Tipo no Plannix</th><th>Na ficha</th><th>Peças</th><th>Quantidade no Plannix</th><th>Em que produto</th><th>Itens mais comuns (peças)</th></tr></thead><tbody>
