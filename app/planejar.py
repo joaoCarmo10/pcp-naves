@@ -78,8 +78,12 @@ def faltantes(db: Session, rev: RevisaoProg | None) -> list[dict]:
     armadas_app = {c for (c,) in db.execute(select(Armacao.codigo).where(Armacao.codigo.is_not(None)))}
     from . import autodoc
     from . import cadastro as cad
+    import json as _json
     from . import ficha as fch
-    from .models import ComplementoPeca
+    from . import miniaturas as mn
+    from .models import ComplementoPeca, Config
+    cfg = db.get(Config, "enquadramentos")
+    enq = _json.loads(cfg.valor) if cfg and cfg.valor else {}
     idx = cad.indice(db)
     ad = autodoc.indice(db)
     grupos: dict[tuple, dict] = {}
@@ -95,11 +99,12 @@ def faltantes(db: Session, rev: RevisaoProg | None) -> list[dict]:
             c = cad.de_peca(idx, p)
             dz = autodoc.de(ad, o.id, p.peca)
             mini = f"c/{c.id}" if c and c.arquivo else (f"d/{dz.id}" if dz is not None and getattr(dz, "arquivo", "") else None)
+            mv = mn.assinatura(mn.enquadramento(enq, mini[0], int(mini[2:]), o.id, p.produto)) if mini else ""
             g = grupos[k] = {"obra": o.nome, "prio": o.prioridade or 99, "peca": p.peca, "secao": p.secao, "comp": p.comprimento,
                              "produto": p.produto, "codigos": [], "armadas": 0, "atrasadas": 0,
                              "prot": c.protensao if c else None, "aco": round(c.aco_passivo) if c and c.aco_passivo else None,
                              "e2": (c.etapa2_obs or "sim") if c and c.segunda_etapa else None,
-                             "ad": autodoc.resumo(dz), "mini": mini, **_complementos_card(comps.get(p.codigo), fch)}
+                             "ad": autodoc.resumo(dz), "mini": mini, "mv": mv, "oid": o.id, **_complementos_card(comps.get(p.codigo), fch)}
         g["codigos"].append(p.codigo)
         if p.codigo in atras:
             g["atrasadas"] += 1

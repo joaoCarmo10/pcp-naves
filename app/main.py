@@ -482,6 +482,48 @@ def api_autodoc_pranchas(request: Request, n: int = 30, db: Session = Depends(ge
                                               for d in fila[:150]]}   # o PC baixa até acabar a lista ou dar 10 min
 
 
+def _fonte_do_desenho(db: Session, tipo: str, x) -> tuple[int | None, str]:
+    """Obra e produto (tipo de peça do Plannix) do desenho: o produto vem da peça com esse nome na obra."""
+    nome = x.peca if tipo == "c" else ((x.pecas or [""])[0])
+    obra_id = x.obra_id
+    prod = db.scalar(select(Peca.produto).where(Peca.obra_id == obra_id, Peca.peca == nome).limit(1)) if obra_id and nome else None
+    return obra_id, prod or ""
+
+
+@app.post("/planejar/enquadrar")
+async def planejar_enquadrar(request: Request, db: Session = Depends(get_db)):
+    """O PCP escolhe na ampliação o pedaço da prancha que vai no card: só desta prancha ou de todo o tipo na obra."""
+    from . import miniaturas as mn
+    j = await request.json()
+    tipo, oid = str(j.get("mini", "x/0")).split("/", 1)
+    x = db.get(CadastroPeca, int(oid)) if tipo == "c" else (db.get(DesenhoAutodoc, int(oid)) if tipo == "d" else None)
+    if not x:
+        return JSONResponse({"ok": False, "erro": "Desenho não encontrado."}, status_code=404)
+    obra_id, produto = _fonte_do_desenho(db, tipo, x)
+    enq = json.loads(_cfg(db, "enquadramentos") or "{}")
+    k_f, k_t = mn.chave_fonte(tipo, int(oid)), mn.chave_tipo(obra_id, produto)
+    esc = j.get("escopo")
+    if esc == "limpar":
+        enq.pop(k_f, None)
+        enq.pop(k_t, None)
+    else:
+        try:
+            r = [min(1.0, max(0.0, float(v))) for v in j.get("rect", [])][:4]
+        except (TypeError, ValueError):
+            r = []
+        if len(r) != 4 or r[2] - r[0] < 0.02 or r[3] - r[1] < 0.02:
+            return JSONResponse({"ok": False, "erro": "Enquadramento inválido."}, status_code=400)
+        r = [round(v, 3) for v in r]
+        if esc == "tipo" and produto:
+            enq[k_t] = r
+            enq.pop(k_f, None)
+        else:
+            enq[k_f] = r
+    _cfg_grava(db, "enquadramentos", json.dumps(enq))
+    db.commit()
+    return {"ok": True, "mv": mn.assinatura(mn.enquadramento(enq, tipo, int(oid), obra_id, produto)), "produto": produto}
+
+
 @app.get("/miniatura/{tipo}/{oid}.webp")
 def miniatura(tipo: str, oid: int, t: str = "m", db: Session = Depends(get_db)):
     """Miniatura do desenho da peça: c = prancha do cadastro, d = PDF do Autodoc. t = m (card) ou g (ampliada)."""
@@ -489,8 +531,12 @@ def miniatura(tipo: str, oid: int, t: str = "m", db: Session = Depends(get_db)):
     x = db.get(CadastroPeca, oid) if tipo == "c" else (db.get(DesenhoAutodoc, oid) if tipo == "d" else None)
     if not x or not x.arquivo:
         raise HTTPException(404, "Desenho não guardado no servidor.")
+    clip = None
+    if t == "p":
+        obra_id, produto = _fonte_do_desenho(db, tipo, x)
+        clip = mn.enquadramento(json.loads(_cfg(db, "enquadramentos") or "{}"), tipo, oid, obra_id, produto)
     try:
-        f = mn.gerar(x.arquivo, t)
+        f = mn.gerar(x.arquivo, t, clip)
     except Exception:
         raise HTTPException(500, "Não consegui gerar a miniatura deste PDF.")
     if not f:

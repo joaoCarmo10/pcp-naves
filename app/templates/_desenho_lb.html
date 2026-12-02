@@ -1,7 +1,16 @@
 <div id="lb" class="lb" hidden role="dialog" aria-modal="true" aria-labelledby="lb-tit">
   <div class="lb-barra"><b id="lb-tit"></b><span class="meta" id="lb-sub"></span>
     <span style="margin-left:auto;display:flex;gap:6px"><button type="button" class="sec" data-lbz="1.4" aria-label="Aproximar">+</button><button type="button" class="sec" data-lbz="0.7" aria-label="Afastar">−</button>
-    <button type="button" class="sec" id="lb-aj">Ajustar</button><a class="botao sec" id="lb-pdf" target="_blank" rel="noopener">Abrir PDF</a><button type="button" id="lb-x" aria-label="Fechar">×</button></span></div>
+    <button type="button" class="sec" id="lb-aj">Ajustar</button><button type="button" class="sec" id="lb-enq" title="Aproxime e centralize a peça: o que está na tela vai para o card">Usar no card</button>
+    <a class="botao sec" id="lb-pdf" target="_blank" rel="noopener">Abrir PDF</a><button type="button" id="lb-x" aria-label="Fechar">×</button></span></div>
+  <div class="lb-enq" id="lb-enq-bar" hidden>
+    <span>O card vai mostrar exatamente o que está na tela agora.</span>
+    <button type="button" data-esc="peca">Só esta prancha</button>
+    <button type="button" data-esc="tipo" id="lb-enq-tipo">Todas do tipo nesta obra</button>
+    <button type="button" class="sec" data-esc="limpar">Voltar ao automático</button>
+    <button type="button" class="sec" id="lb-enq-cancela">Cancelar</button>
+    <span class="meta" id="lb-enq-msg" aria-live="polite"></span>
+  </div>
   <div class="lb-visor" id="lb-visor"><img id="lb-img" alt=""><span class="meta" id="lb-carr">carregando…</span></div>
 </div>
 <style>
@@ -14,6 +23,10 @@
   .lb[hidden]{display:none}
   .lb-barra{display:flex;gap:10px;align-items:center;background:#fff;padding:8px 12px;border-radius:8px 8px 0 0}
   .lb-barra button,.lb-barra .botao{padding:4px 10px}
+  .lb-enq{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#fff8e1;border-top:1px solid #f0c36d;padding:6px 12px;font-size:13px}
+  .lb-enq[hidden]{display:none}.lb-enq button{padding:4px 10px}
+  .lb-visor.enq{outline:3px dashed #e0a100;outline-offset:-3px}
+  body.somente-leitura #lb-enq{display:none}
   .lb-visor{flex:1;position:relative;overflow:hidden;background:#fff;border-radius:0 0 8px 8px;cursor:grab;touch-action:none}
   .lb-visor img{position:absolute;left:0;top:0;transform-origin:0 0;user-select:none;-webkit-user-drag:none;max-width:none}
   .lb-visor .meta{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
@@ -27,7 +40,26 @@ const lbAp = () => { lbImg.style.transform = `translate(${lx}px,${ly}px) scale($
 function lbAjustar() { const r = lbV.getBoundingClientRect(); if (!lbImg.naturalWidth) return;
   lz = Math.min(r.width / lbImg.naturalWidth, r.height / lbImg.naturalHeight); lx = (r.width - lbImg.naturalWidth * lz) / 2; ly = (r.height - lbImg.naturalHeight * lz) / 2; lbAp(); }
 function lbZoom(f, cx, cy) { const nz = Math.min(4, Math.max(0.05, lz * f)); lx = cx - (cx - lx) * nz / lz; ly = cy - (cy - ly) * nz / lz; lz = nz; lbAp(); }
-window.abrirDesenho = function (g) {
+let lbG = null, lbDepois = null;
+const barEnq = document.getElementById('lb-enq-bar');
+function enqFechar() { barEnq.hidden = true; lbV.classList.remove('enq'); }
+document.getElementById('lb-enq').onclick = () => { if (!lbImg.naturalWidth) return; barEnq.hidden = false; lbV.classList.add('enq');
+  document.getElementById('lb-enq-tipo').textContent = `Todas as ${(lbG.produto || 'peças').toLowerCase()} desta obra`; document.getElementById('lb-enq-msg').textContent = ''; };
+document.getElementById('lb-enq-cancela').onclick = enqFechar;
+barEnq.querySelectorAll('[data-esc]').forEach(b => b.onclick = async () => {
+  const r = lbV.getBoundingClientRect(), W = lbImg.naturalWidth, H = lbImg.naturalHeight;
+  const cl = v => Math.max(0, Math.min(1, v));
+  const rect = [cl(-lx / lz / W), cl(-ly / lz / H), cl((r.width - lx) / lz / W), cl((r.height - ly) / lz / H)];
+  const msg = document.getElementById('lb-enq-msg'); msg.textContent = 'gravando…';
+  const resp = await fetch('/planejar/enquadrar', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({mini: lbG.mini, rect, escopo: b.dataset.esc})});
+  const j = await resp.json().catch(() => ({ok: false, erro: 'Falha ao gravar.'}));
+  if (!j.ok) { msg.textContent = j.erro || 'Falha ao gravar.'; return; }
+  msg.textContent = b.dataset.esc === 'tipo' ? `Gravado para as ${(j.produto || '').toLowerCase()} desta obra.` : (b.dataset.esc === 'limpar' ? 'Voltou ao automático.' : 'Gravado para esta prancha.');
+  if (lbDepois) lbDepois(lbG, b.dataset.esc, j.mv);
+  setTimeout(enqFechar, 1200);
+});
+window.abrirDesenho = function (g, depois) {
+  lbG = g; lbDepois = depois || null; enqFechar();
   document.getElementById('lb-tit').textContent = g.peca;
   document.getElementById('lb-sub').textContent = `${g.obra} · ${g.produto}${g.secao ? ' · ' + g.secao : ''}${g.ad ? ' · desenho R' + g.ad.rev : ''}`;
   const [t, id] = g.mini.split('/');
@@ -35,10 +67,10 @@ window.abrirDesenho = function (g) {
   document.getElementById('lb-carr').hidden = false; lbImg.style.visibility = 'hidden';
   lbImg.onload = () => { document.getElementById('lb-carr').hidden = true; lbImg.style.visibility = ''; lbAjustar(); };
   lbImg.onerror = () => { document.getElementById('lb-carr').textContent = 'Não consegui abrir o desenho. Use "Abrir PDF".'; };
-  lbImg.src = `/miniatura/${g.mini}.webp?t=g`; lbImg.alt = `Desenho de ${g.peca}`;
+  lbImg.src = `/miniatura/${g.mini}.webp?t=g&v=2`; lbImg.alt = `Desenho de ${g.peca}`;
   lb.hidden = false; document.getElementById('lb-x').focus();
 };
-const lbFechar = () => { lb.hidden = true; lbImg.removeAttribute('src'); };
+const lbFechar = () => { lb.hidden = true; lbImg.removeAttribute('src'); enqFechar(); };
 document.getElementById('lb-x').onclick = lbFechar;
 document.getElementById('lb-aj').onclick = lbAjustar;
 lb.querySelectorAll('[data-lbz]').forEach(b => b.onclick = () => { const r = lbV.getBoundingClientRect(); lbZoom(+b.dataset.lbz, r.width / 2, r.height / 2); });

@@ -20,13 +20,21 @@ from .db import DATA_DIR
 DIR = DATA_DIR / "miniaturas"
 LARGURA = {"m": 520, "g": 2600, "p": 560}
 QUALIDADE = {"m": 62, "g": 72, "p": 70}
-VERSAO_RECORTE = "5"    # muda quando a regra do recorte muda: as miniaturas da peça são refeitas
+VERSAO_RECORTE = "6"    # muda quando a regra do recorte muda: as miniaturas da peça são refeitas
 _pool: ProcessPoolExecutor | None = None
 _trava = threading.Lock()
 
 
-def _nome(rel: str, t: str) -> str:
-    return re.sub(r"[^\w.-]+", "_", rel)[-150:] + f"__{t}{VERSAO_RECORTE if t == 'p' else ''}.webp"
+def _nome(rel: str, t: str, clip: list | None = None) -> str:
+    suf = {"p": VERSAO_RECORTE, "g": "2"}.get(t, "")     # g2: folha inteira, sem cortar a margem
+    if t == "p" and clip:
+        suf = "e" + "_".join(f"{v:.3f}"[2:] for v in clip)   # enquadramento escolhido pelo PCP
+    return re.sub(r"[^\w.-]+", "_", rel)[-150:] + f"__{t}{suf}.webp"
+
+
+def assinatura(clip: list | None) -> str:
+    """Versão da miniatura da peça para o navegador (muda quando o enquadramento muda)."""
+    return ("e" + "_".join(f"{v:.3f}"[2:] for v in clip)) if clip else VERSAO_RECORTE
 
 
 def recorte_geo(pg, largura: int = 900):
@@ -91,14 +99,17 @@ def recorte_geo(pg, largura: int = 900):
     return (melhor + (-m, -m, m, m)) & pg.rect
 
 
-def _renderizar(pdf: str, out: str, t: str) -> bool:
-    """Roda no processo separado: gera o WEBP."""
+def _renderizar(pdf: str, out: str, t: str, norm: list | None = None) -> bool:
+    """Roda no processo separado: gera o WEBP. norm: enquadramento [x0, y0, x1, y1] em fração da folha."""
     import pymupdf
     from PIL import Image, ImageOps
     with pymupdf.open(pdf) as doc:
         pg = doc[0]
         clip = None
-        if t == "p":
+        if t == "p" and norm:
+            R = pg.rect
+            clip = pymupdf.Rect(R.x0 + norm[0] * R.width, R.y0 + norm[1] * R.height, R.x0 + norm[2] * R.width, R.y0 + norm[3] * R.height) & R
+        elif t == "p":
             try:
                 clip = recorte_geo(pg)
             except Exception:   # noqa: BLE001  prancha estranha: fica a folha inteira
@@ -107,8 +118,8 @@ def _renderizar(pdf: str, out: str, t: str) -> bool:
         z = min(LARGURA[t] * 1.15 / max(area.width, 1), 12.0)   # um pouco a mais: a margem branca sai no corte
         pix = pg.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False, clip=clip)
         img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
-    caixa = ImageOps.invert(img.convert("L")).point(lambda v: 255 if v > 24 else 0).getbbox()
-    if caixa:
+    caixa = ImageOps.invert(img.convert("L")).point(lambda v: 255 if v > 24 else 0).getbbox() if t != "g" else None
+    if caixa:                       # a grande fica com a folha inteira: o enquadramento é medido nela
         m = 6
         img = img.crop((max(0, caixa[0] - m), max(0, caixa[1] - m), min(img.width, caixa[2] + m), min(img.height, caixa[3] + m)))
     if img.width > LARGURA[t]:
@@ -135,22 +146,24 @@ def _executor() -> ProcessPoolExecutor:
         return _pool
 
 
-def gerar(rel: str, t: str = "m") -> Path | None:
-    """Caminho da miniatura do PDF (relativo a DATA_DIR); cria se ainda não existe ou se o PDF mudou."""
+def gerar(rel: str, t: str = "m", clip: list | None = None) -> Path | None:
+    """Caminho da miniatura do PDF (relativo a DATA_DIR); cria se ainda não existe ou se o PDF mudou.
+    clip: enquadramento da peça escolhido pelo PCP (fração da folha); sem ele, recorte automático."""
     global _pool
     t = t if t in LARGURA else "m"
     pdf = DATA_DIR / rel
     if not rel or not pdf.exists():
         return None
     DIR.mkdir(parents=True, exist_ok=True)
-    out = DIR / _nome(rel, t)
+    clip = clip if t == "p" else None
+    out = DIR / _nome(rel, t, clip)
     if out.exists() and out.stat().st_mtime >= pdf.stat().st_mtime:
         return out
     if os.environ.get("MINIATURA_NO_PROCESSO"):          # testes
-        _renderizar(str(pdf), str(out), t)
+        _renderizar(str(pdf), str(out), t, clip)
     else:
         try:
-            _executor().submit(_renderizar, str(pdf), str(out), t).result(timeout=90)
+            _executor().submit(_renderizar, str(pdf), str(out), t, clip).result(timeout=90)
         except Exception:   # noqa: BLE001  processo caiu ou demorou: recria na próxima
             with _trava:
                 if _pool is not None:
@@ -165,9 +178,24 @@ def limpar(manter: set[str]) -> int:
     if not DIR.exists():
         return 0
     vivos = {_nome(r, t) for r in manter for t in LARGURA}
+    pref = {re.sub(r"[^\w.-]+", "_", r)[-150:] + "__pe" for r in manter}     # enquadradas pelo PCP
     livres = 0
     for p in DIR.iterdir():
-        if p.is_file() and p.name not in vivos:
+        if p.is_file() and p.name not in vivos and not any(p.name.startswith(x) for x in pref):
             livres += p.stat().st_size
             p.unlink()
     return livres
+
+
+# ---------------------------------------------------------------- enquadramento do card escolhido pelo PCP
+def chave_fonte(tipo: str, oid: int) -> str:
+    return f"{tipo}{oid}"
+
+
+def chave_tipo(obra_id: int, produto: str) -> str:
+    return f"o{obra_id}|{(produto or '').strip().upper()}"
+
+
+def enquadramento(enq: dict, tipo: str, oid: int, obra_id: int | None, produto: str | None) -> list | None:
+    """O da própria prancha; senão o do tipo de peça na obra; senão nenhum (automático)."""
+    return enq.get(chave_fonte(tipo, oid)) or (enq.get(chave_tipo(obra_id, produto)) if obra_id and produto else None)

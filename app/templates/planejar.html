@@ -136,7 +136,7 @@ function desenhar() {
       ${g.cx && g.cx.length ? `<div class="cp-cx">${g.cx.map(([f, q]) => f === 'Consolo'
           ? `<span class="cons" title="${escAttr(g.cons.map(c => num(c[1]) + '× ' + c[0] + (c[2] ? ' · ' + c[2] : '')).join('\n'))}">${num(q)} consolo${q > 1 ? 's' : ''}</span>`
           : `<span>${num(q)} ${escAttr(f.toLowerCase())}</span>`).join('')}</div>` : ''}
-      ${g.mini && fMini.checked ? `<button type="button" class="cp-mini" data-mini="${g.mini}" aria-label="Ampliar o desenho de ${escAttr(g.peca)}"><img loading="lazy" src="/miniatura/${g.mini}.webp?t=p" alt="Desenho de ${escAttr(g.peca)}" onerror="this.parentNode.remove()"></button>` : ''}
+      ${g.mini && fMini.checked ? `<button type="button" class="cp-mini" data-mini="${g.mini}" aria-label="Ampliar o desenho de ${escAttr(g.peca)}"><img loading="lazy" src="/miniatura/${g.mini}.webp?t=p&v=${g.mv}" alt="Desenho de ${escAttr(g.peca)}" onerror="this.parentNode.remove()"></button>` : ''}
       <div class="cp-qtd">${n > 1 ? `<input type="number" min="1" max="${n}" value="1" aria-label="Quantidade a programar"> de ${n}` : '1 peça'}</div>
     </div>`;
   }).join('') + (vis.length > 400 ? `<p class="meta">Mostrando 400 de ${vis.length} grupos. Use os filtros.</p>` : '');
@@ -144,7 +144,8 @@ function desenhar() {
 [fObra, fProd, fArm].forEach(e => e.addEventListener('change', () => { desenhar(); guardar(); }));
 fMini.addEventListener('change', () => { try { localStorage.setItem('planejar_mini', fMini.checked ? '1' : '0'); } catch (e) {} desenhar(); });
 
-lista.addEventListener('click', e => { const b = e.target.closest('.cp-mini'); if (!b) return; e.stopPropagation(); abrirDesenho(FALT[+b.closest('.card-peca').dataset.i]); });
+function aoEnquadrar(g, esc, mv) { FALT.forEach(x => { if (x === g || (esc !== 'peca' && x.oid === g.oid && x.produto === g.produto)) x.mv = mv; }); desenhar(); }
+lista.addEventListener('click', e => { const b = e.target.closest('.cp-mini'); if (!b) return; e.stopPropagation(); abrirDesenho(FALT[+b.closest('.card-peca').dataset.i], aoEnquadrar); });
 fBusca.addEventListener('input', () => { desenhar(); guardar(); });
 desenhar();
 if (est.rev === REV) { window.scrollTo(0, est.y || 0); lista.scrollTop = est.ly || 0; }

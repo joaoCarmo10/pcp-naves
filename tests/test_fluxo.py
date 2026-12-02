@@ -2064,3 +2064,50 @@ def test_card_planejar_desenho_e_complementos(cliente):
     assert 'id="f-mini"' in h and "lb-visor" in h and f'"mini": "c/{c.id}"' in h
     assert mn.limpar({rel}) == 0 and len(list(mn.DIR.iterdir())) == 3
     assert mn.limpar(set()) > 0 and not list(mn.DIR.iterdir())
+
+
+def test_enquadramento_do_card(cliente):
+    """O PCP escolhe o pedaço da prancha que vai no card: só da prancha ou de todo o tipo de peça na obra."""
+    import json
+    from sqlalchemy import select
+    from app import planejar as pl
+    from app.db import DATA_DIR, SessionLocal
+    from app.models import CadastroPeca, Obra, Peca
+    cliente.post("/importar", files={"arquivo": ("obra.xls", COMPLETA)})
+    cliente.post("/obras/escolher", data={"obra": [str(o.id) for o in SessionLocal().query(Obra)]})
+    db = SessionLocal()
+    o = db.scalar(select(Obra))
+    ps = list(db.scalars(select(Peca).where(Peca.fabricada.is_(False)).order_by(Peca.codigo)))
+    (DATA_DIR / "pranchas").mkdir(parents=True, exist_ok=True)
+    cs = []
+    for k, p in enumerate(ps[:2]):
+        doc = pymupdf.open()
+        pg = doc.new_page(width=1000, height=700)
+        pg.draw_rect(pymupdf.Rect(100, 100, 300, 600), color=(0, 0, 0), width=2)
+        pg.draw_rect(pymupdf.Rect(500, 300, 900, 400), color=(0, 0, 0), width=2)
+        rel = f"pranchas/enq_{k}.pdf"
+        doc.save(DATA_DIR / rel)
+        c = CadastroPeca(obra_id=o.id, peca=p.peca, etapas="", arquivo=rel)
+        db.add(c)
+        db.flush()
+        cs.append(c.id)
+    db.commit()
+    g0 = {g["peca"]: g for g in pl.faltantes(db, None)}
+    auto = g0[ps[0].peca]["mv"]
+    r = cliente.post("/planejar/enquadrar", json={"mini": f"c/{cs[0]}", "rect": [0.05, 0.1, 0.35, 0.9], "escopo": "peca"}).json()
+    assert r["ok"] and r["mv"] != auto
+    im = cliente.get(f"/miniatura/c/{cs[0]}.webp?t=p&v={r['mv']}")
+    from PIL import Image
+    import io
+    i = Image.open(io.BytesIO(im.content))
+    assert i.height > i.width                                   # pegou o retângulo em pé (100..300 x 100..600)
+    db = SessionLocal()
+    g1 = {g["peca"]: g for g in pl.faltantes(db, None)}
+    assert g1[ps[0].peca]["mv"] == r["mv"] and g1[ps[1].peca]["mv"] == auto
+    if ps[0].produto == ps[1].produto:
+        r2 = cliente.post("/planejar/enquadrar", json={"mini": f"c/{cs[1]}", "rect": [0.45, 0.35, 0.95, 0.65], "escopo": "tipo"}).json()
+        g2 = {g["peca"]: g for g in pl.faltantes(SessionLocal(), None)}
+        assert g2[ps[1].peca]["mv"] == r2["mv"] and g2[ps[0].peca]["mv"] == r["mv"]     # a da própria prancha vale mais
+    r3 = cliente.post("/planejar/enquadrar", json={"mini": f"c/{cs[0]}", "escopo": "limpar"}).json()
+    assert r3["ok"]
+    assert cliente.post("/planejar/enquadrar", json={"mini": f"c/{cs[0]}", "rect": [0.5, 0.5, 0.505, 0.9], "escopo": "peca"}).status_code == 400
