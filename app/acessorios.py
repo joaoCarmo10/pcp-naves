@@ -20,7 +20,7 @@ from . import cadastro as cad
 from . import ficha as fch
 from .models import Acessorio, ComplementoPeca, FichaFab, ItemProg, MovAcessorio, Obra, Peca
 
-FORA = {"Armação", "Aço", "Concreto"}
+FORA = {"Armação", "Aço", "Concreto", "Consolo"}   # consolo é concreto da própria peça, não vai para estoque
 TIPOS = {"contagem": "Contagem", "entrada": "Entrada", "baixa": "Baixa", "ajuste": "Ajuste"}
 
 
@@ -156,6 +156,8 @@ def painel(db: Session, hoje: date) -> dict:
     sal = saldos(db)
     linhas = []
     for k, a in cat.items():
+        if a.familia in FORA:
+            continue
         ob = obras.get(k, {}).get("obras", {})
         pend = sum(o["projeto"] - o["feito"] for o in ob.values())
         e, pr = esta.get(k, {}).get("total", 0.0), prox.get(k, {}).get("total", 0.0)
