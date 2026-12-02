@@ -109,7 +109,7 @@ def funil(db: Session, obra_id: int) -> dict:
     obra = sum(1 for p in ps if p.data_descarga or p.montada or p.data_montada)
     mont = sum(1 for p in ps if p.montada or p.data_montada)
     return {"total": tot, "fabricadas": fab, "patio": fab - exp, "expedidas": exp, "transito": exp - obra, "na_obra": obra - mont,
-            "montadas": mont, "tem_dados": any(p.data_carga or p.data_expedida or p.data_descarga or p.montada or p.data_plano_montagem
+            "montadas": mont, "plano": sum(1 for p in ps if p.data_plano_montagem and not (p.montada or p.data_montada)), "tem_dados": any(p.data_carga or p.data_expedida or p.data_descarga or p.montada or p.data_plano_montagem
                                                 for p in ps)}
 
 
@@ -303,6 +303,13 @@ def tela(db: Session, p, caminho, zoom: float, atrib: list[dict]) -> dict:
                 ms[i].update(e=e, cod=c, dica=_dica(nome, e, pecas.get(c), unid.get(c) or {"cod": c}))
             else:
                 ms[i].update(e="SEM", cod=None, dica=f"{nome} · sem peça do Plannix para esta etiqueta")
+    from . import qualidade as ql
+    rej = ql.por_peca(db, p.obra_id)
+    for m in ms:
+        d = rej.get(m.get("cod") or "")
+        m["rej"] = (2 if d["aberta"] else 1) if d else 0
+        if d:
+            m["dica"] += " · " + ql.texto(d)
     dep = deduzir(ms, produtos)
     for i, m in enumerate(ms):
         m["k"] = chave_marca(m)
@@ -318,6 +325,8 @@ def tela(db: Session, p, caminho, zoom: float, atrib: list[dict]) -> dict:
     cont: dict[str, int] = defaultdict(int)
     for m in ms:
         cont[m["e"]] += 1
+        if m["rej"]:
+            cont["REJ"] += 1
     return {"marcas": ms, "dep": {i: ds for i, ds in dep.items() if ds}, "dep0": dep0, "an": an, "cont": dict(cont),
             "listas": len(lst), "nomes": sorted(por_nome, key=chave_natural)}
 

@@ -9,6 +9,7 @@
   .visor svg.focado rect:not(.sel):not(.apoio):not(.sustenta){fill-opacity:.15;stroke-opacity:.3}
   .visor svg line{pointer-events:none;stroke-linecap:round}
   .visor svg rect.oculta{display:none}
+  .visor svg.focado circle{opacity:.3}
   .mt-cont{display:flex;gap:6px;flex-wrap:wrap}
   .mt-cont button{display:flex;gap:6px;align-items:center;background:#fff;color:var(--texto);border:1px solid var(--linha);padding:4px 8px;font-size:12px}
   .mt-cont button.on{border-color:#111;box-shadow:inset 0 0 0 1px #111}
@@ -34,6 +35,7 @@
     <div class="mt-cont" id="estagios">
       {% for k, lab, cor in ESTAGIOS %}{% if t.cont.get(k) %}<button type="button" data-e="{{ k }}"><i class="chip" style="background:{{ cor }};margin:0"></i>{{ lab }} <b>{{ t.cont[k] }}</b></button>{% endif %}{% endfor %}
       {% if t.cont.get('SEM') %}<button type="button" data-e="SEM"><i class="chip" style="background:#fff;border:1px dashed #9a9a9a;margin:0"></i>Sem peça no Plannix <b>{{ t.cont['SEM'] }}</b></button>{% endif %}
+      {% if t.cont.get('REJ') %}<button type="button" data-e="REJ"><i class="chip" style="background:#fff;border:2px solid #c62828;margin:0"></i>Rejeitadas pela qualidade <b>{{ t.cont['REJ'] }}</b></button>{% endif %}
     </div>
   </div>
   <a class="botao sec" href="/plantas/{{ p.id }}">Ver fabricação</a>
@@ -48,6 +50,7 @@
       <img src="/plantas/{{ p.id }}/imagem" width="{{ w }}" height="{{ h }}" alt="Planta {{ p.titulo }}">
       <svg id="svg" viewBox="0 0 {{ w }} {{ h }}" width="{{ w }}" height="{{ h }}">
         {% for m in t.marcas %}<rect data-i="{{ loop.index0 }}" data-e="{{ m.e }}" x="{{ m.x }}" y="{{ m.y }}" width="{{ m.w }}" height="{{ m.h }}"{% if m.e == 'SEM' %} class="sem"{% else %} fill="{{ COR[m.e] }}" stroke="{{ COR[m.e] }}"{% endif %}><title>{{ m.dica }}</title></rect>{% endfor %}
+        {% for m in t.marcas %}{% if m.rej %}<circle cx="{{ m.x + m.w }}" cy="{{ m.y }}" r="9" fill="{{ '#c62828' if m.rej == 2 else '#fff' }}" stroke="#c62828" stroke-width="3" pointer-events="none" data-r="{{ loop.index0 }}"></circle>{% endif %}{% endfor %}
         <g id="lig"></g>
       </svg>
     </div>
@@ -136,7 +139,7 @@
     else if(!falta.length) st=`<span class="mt-ok">${ap.length?'Apoios montados':'Não depende de outra peça'}</span>${M[i].e==='OBRA'?': pode montar':': pode ir para a obra'}`;
     else st=`<span class="mt-trava">Travada</span>: falta montar ${falta.map(d=>`<b>${nome(d)}</b> (${est(d).toLowerCase()})`).join(', ')}`;
     painel.innerHTML=`<div style="display:flex;justify-content:space-between;gap:6px"><b style="font-size:15px">${nome(i)}</b><button type="button" class="sec" id="fechar" style="padding:1px 8px">×</button></div>
-      <div class="meta">${M[i].dica}</div><div style="margin-top:4px">${st}</div>
+      <div class="meta">${M[i].dica}</div>${M[i].rej?`<div style="margin-top:4px;color:#c62828;font-weight:600">${M[i].rej===2?'Rejeitada pela qualidade (em aberto)':'Teve rejeição da qualidade, liberada depois'}</div>`:''}<div style="margin-top:4px">${st}</div>
       <div style="margin-top:6px;font-size:12px"><b style="color:#c62828">Apoia em</b> (${ap.length}): <span class="mt-chips" style="display:inline-flex">${ap.map(botao).join('')||'<span class="meta">nenhuma</span>'}</span></div>
       <div style="margin-top:4px;font-size:12px"><b style="color:#6a1b9a">Sustenta</b> (${su.length}): <span class="mt-chips" style="display:inline-flex">${su.map(botao).join('')||'<span class="meta">nenhuma</span>'}</span></div>
       ${PODE?`<div class="bt"><button type="button" class="sec" id="btEditar">${editar?'Concluir correção':'Corrigir apoios desta peça'}</button></div>`:''}
@@ -163,7 +166,8 @@
   // filtros: estágio (botões do topo) e busca
   const ativos=new Set(); const busca=document.getElementById('busca');
   function filtrar(){const q=busca.value.trim().toUpperCase();
-    rects.forEach((r,i)=>r.classList.toggle('oculta',(ativos.size&&!ativos.has(M[i].e))||(q&&!M[i].p.toUpperCase().includes(q))));}
+    rects.forEach((r,i)=>r.classList.toggle('oculta',(ativos.size&&!ativos.has(M[i].e)&&!(ativos.has('REJ')&&M[i].rej))||(q&&!M[i].p.toUpperCase().includes(q))));
+    svg.querySelectorAll('circle[data-r]').forEach(c=>c.style.display=rects[+c.dataset.r].classList.contains('oculta')?'none':'');}
   document.querySelectorAll('#estagios button').forEach(b=>b.onclick=()=>{const e=b.dataset.e; ativos.has(e)?ativos.delete(e):ativos.add(e); b.classList.toggle('on',ativos.has(e)); filtrar();});
   busca.oninput=filtrar;
   busca.onkeydown=e=>{if(e.key!=='Enter')return; const q=busca.value.trim().toUpperCase(); const i=M.findIndex(m=>m.p.toUpperCase()===q)>=0?M.findIndex(m=>m.p.toUpperCase()===q):M.findIndex(m=>m.p.toUpperCase().includes(q)); if(i>=0){centrar(i); selecionar(i);}};

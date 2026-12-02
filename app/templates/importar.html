@@ -57,6 +57,11 @@
     {% else %}ainda não chegou: o notebook precisa da atualização com o aco.sql.{% endif %}</p>
   <p style="margin:6px 0 0"><b>Expedição e montagem:</b> {% if mont_b %}lidas do banco em {{ mont_b.quando }}: {{ mont_b.pecas }} peças com informação, {{ mont_b.carga }} com carga, {{ mont_b.expedidas }} expedidas, {{ mont_b.na_obra }} na obra, {{ mont_b.montadas }} montadas.
     {% else %}ainda não chegaram: o notebook precisa da atualização com o montagem.sql.{% endif %}</p>
+  <p style="margin:6px 0 0"><b>Rejeições da qualidade:</b> {% if qual_b %}lidas do banco em {{ qual_b.quando }}: {{ qual_b.eventos }} registros em {{ qual_b.pecas }} peças.
+    {% if qual_b.valores %}<details style="display:inline"><summary class="meta" style="display:inline">valores de status no banco</summary>
+      <div class="meta" style="margin-top:4px">{% for k, vs in qual_b.valores|dictsort %}<div><b>{{ k }}</b>: {% for v, n in vs[:12] %}{{ v }} ({{ n }}){{ ', ' if not loop.last }}{% endfor %}</div>{% endfor %}</div></details>{% endif %}
+    {% else %}ainda não chegaram: o notebook precisa da atualização com o qualidade.sql.{% endif %}</p>
+  {% if qual_erro %}<details style="margin-top:4px"><summary style="color:#c62828">Última leitura da qualidade falhou em {{ qual_erro.quando }}: {{ qual_erro.erro }}</summary><pre style="white-space:pre-wrap;font-size:11px;max-height:300px;overflow:auto">{{ qual_erro.colunas }}</pre></details>{% endif %}
   {% if mont_erro %}<details style="margin-top:4px"><summary style="color:#c62828">Última leitura da montagem falhou em {{ mont_erro.quando }}: {{ mont_erro.erro }}</summary><pre style="white-space:pre-wrap;font-size:11px;max-height:300px;overflow:auto">{{ mont_erro.colunas }}</pre></details>{% endif %}
   {% if aco_erro %}<details style="margin-top:4px"><summary style="color:#c62828">Última leitura do aço falhou em {{ aco_erro.quando }}: {{ aco_erro.erro }}</summary><pre style="white-space:pre-wrap;font-size:11px">{{ aco_erro.onde }}</pre></details>{% endif %}
   {% if compl_tipos %}<details style="margin-top:6px"><summary>Tipos de complemento no Plannix ({{ compl_tipos|length }})</summary>

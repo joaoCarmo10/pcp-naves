@@ -20,6 +20,8 @@
   <div class="kpi"><b style="color:#ef9f27">{{ fun.transito }}</b><span>expedidas, sem descarga</span></div>
   <div class="kpi"><b style="color:#185fa5">{{ fun.patio }}</b><span>no pátio (fabricadas, não expedidas)</span></div>
   <div class="kpi"><b>{{ fun.total - fun.fabricadas }}</b><span>a fabricar</span></div>
+  {% if fun.plano %}<div class="kpi"><b>{{ fun.plano }}</b><span>com montagem programada (sem montar)</span></div>{% endif %}
+  {% if rej %}<div class="kpi"><b style="color:#c62828">{{ rej|selectattr('aberta')|list|length }}</b><span>rejeitadas pela qualidade, em aberto ({{ rej|length }} no total)</span></div>{% endif %}
 </div>
 <p class="meta" style="margin-top:0">Dados de carga, descarga e montagem do Plannix. Abra <b>Montagem</b> em cada planta para ver a frente, as peças travadas e os gargalos.</p>
 {% else %}
@@ -32,9 +34,11 @@
 <h2>Plantas</h2>
 {% if plantas %}
 <table class="t" style="max-width:980px">
-  <tr><th>Planta</th><th class="n">Peças</th><th class="n">Fabricadas</th><th class="n">% peças</th><th class="n">% volume</th><th></th></tr>
+  <tr><th>Planta</th><th class="n">Peças</th><th class="n">Fabricadas</th><th class="n" title="Programadas para fabricar">Programadas</th><th class="n">Montadas</th><th class="n" title="Rejeitadas pela qualidade (em aberto / total)">Rejeitadas</th><th class="n">% peças</th><th class="n">% volume</th><th></th></tr>
   {% for x in plantas %}
   <tr><td><a href="/plantas/{{ x.p.id }}">{{ x.p.titulo }}</a>{% if lendo_etiquetas(x.p.id) %} <span class="lendo">lendo etiquetas do desenho... atualize em 1 minuto</span>{% endif %}</td><td class="n">{{ x.r.pecas }}</td><td class="n">{{ x.r.fabricadas }}</td>
+      <td class="n">{{ x.r.programadas or '-' }}</td><td class="n">{{ x.mont or '-' }}</td>
+      <td class="n">{% if x.rej %}<b style="color:{{ '#c62828' if x.rej_ab else 'inherit' }}">{{ x.rej_ab }}</b> / {{ x.rej }}{% else %}-{% endif %}</td>
       <td class="n">{{ x.r.pct|pct }}</td><td class="n">{{ x.r.pct_vol|pct }}</td>
       <td style="white-space:nowrap"><a class="botao sec" href="/plantas/{{ x.p.id }}/montagem">Montagem</a> <a class="botao sec" href="/plantas/{{ x.p.id }}/a2.pdf" target="_blank">PDF A2</a>
         <form method="post" action="/plantas/{{ x.p.id }}/excluir" style="display:inline" onsubmit="return confirm('Excluir esta planta?')"><button class="perigo">Excluir</button></form></td></tr>
@@ -47,6 +51,23 @@
   <label for="arq">PDF do projeto<input id="arq" type="file" name="arquivo" accept=".pdf" required></label>
   <button type="submit">Enviar planta</button>
 </form>
+
+<h2>Rejeitadas pela qualidade</h2>
+{% if rej %}
+<p class="meta" style="margin-top:0">Do Plannix: apontamento da fábrica recusado, ficha de verificação ou item reprovado e peça recusada com código novo. Em aberto primeiro; "liberada depois" = recusa seguida de liberação (retrabalho aprovado).</p>
+<div class="rolagem" style="max-width:1180px;max-height:480px;border:1px solid var(--linha);border-radius:8px">
+<table class="t">
+  <thead><tr><th>Peça</th><th>Código</th><th>Situação</th><th>Etapa</th><th>Data</th><th>Item / observação</th></tr></thead>
+  <tbody>
+  {% for d in rej %}{% for e in d.eventos %}
+  <tr>{% if loop.first %}<td rowspan="{{ d.eventos|length }}"><b>{{ d.peca }}</b></td><td rowspan="{{ d.eventos|length }}"><a href="/ficha/{{ d.codigo }}">{{ d.codigo }}</a></td>{% endif %}
+    <td>{% if e.liberada %}<span class="meta">liberada{% if e.data_liberada %} {{ e.data_liberada.strftime('%d/%m') }}{% endif %}</span>{% else %}<b style="color:#c62828">rejeitada</b>{% endif %}</td>
+    <td>{{ etapa(e.etapa) }}</td><td>{{ e.data.strftime('%d/%m/%Y') if e.data else '-' }}</td>
+    <td>{% if e.origem == 'RECUSA' %}código novo <b>{{ e.item }}</b>{{ ' · ' ~ e.obs if e.obs }}{% else %}{{ e.item }}{{ ' · ' if e.item and e.obs }}{{ e.obs }}{% endif %}</td></tr>
+  {% endfor %}{% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p class="meta">Nenhuma rejeição da qualidade registrada no Plannix para esta obra{% if not qual_ok %} (a leitura da qualidade ainda não chegou do notebook: atualização 15){% endif %}.</p>{% endif %}
 
 <h2>Avanço por produto</h2>
 <table class="t" style="max-width:980px">

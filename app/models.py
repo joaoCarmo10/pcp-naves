@@ -360,6 +360,24 @@ class AcoPeca(Base):
     atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
 
+class Rejeicao(Base):
+    """Rejeição da qualidade (Plannix, qualidade.sql): um evento por linha; a tabela é trocada inteira a cada leitura."""
+    __tablename__ = "rejeicoes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    codigo: Mapped[str] = mapped_column(String(30), index=True)
+    obra_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    sigla: Mapped[str] = mapped_column(String(20), default="")
+    peca: Mapped[str] = mapped_column(String(60), default="")
+    origem: Mapped[str] = mapped_column(String(10), default="")      # FB, QD2, ITEM, RECUSA
+    etapa: Mapped[str] = mapped_column(String(60), default="")
+    data: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    liberada: Mapped[bool] = mapped_column(Boolean, default=False)   # liberada depois da recusa (retrabalho aprovado)
+    data_liberada: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    status: Mapped[str] = mapped_column(String(60), default="")
+    item: Mapped[str] = mapped_column(String(300), default="")
+    obs: Mapped[str] = mapped_column(String(300), default="")
+
+
 class FichaFab(Base):
     """Ficha de fabricação (manual da peça para produção/montagem): o que o PCP e a fábrica preencheram."""
     __tablename__ = "fichas_fab"

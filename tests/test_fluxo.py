@@ -1873,3 +1873,51 @@ def test_montagem_do_banco_e_planta(cliente, tmp_path):
     assert e.json()["ok"]
     hi = cliente.get("/importar").text
     assert "Invalid column name" in hi and "CODCARGA" in hi
+
+
+def test_rejeicoes_da_qualidade(cliente, tmp_path):
+    """qualidade.sql: rejeições por peça na obra (lista e contagem por planta) e na planta de montagem."""
+    import gzip, hashlib, json
+    from sqlalchemy import select
+    from app.db import SessionLocal
+    from app.models import Config, Obra, Planta
+    cliente.post("/importar", files={"arquivo": ("obra.xls", COMPLETA)})
+    db = SessionLocal()
+    db.add(Config(chave="sync_token", valor=hashlib.sha256(b"tk").hexdigest()))
+    db.commit()
+    o = db.scalar(select(Obra))
+    pdf = tmp_path / "pav.pdf"
+    doc = pymupdf.open()
+    pg = doc.new_page(width=842, height=595)
+    for x, t in ((100, "P1"), (300, "VR1"), (500, "P2")):
+        pg.insert_text((x, 300), t, fontsize=14)
+    doc.save(pdf)
+    cliente.post(f"/obras/{o.id}/plantas", data={"titulo": "Pavimento 01"}, files={"arquivo": ("pav.pdf", pdf.read_bytes())})
+    pid = SessionLocal().scalar(select(Planta)).id
+    assert "atualização 15" in cliente.get(f"/obras/{o.id}").text
+    cab = "Código\tObra\tPeça\tOrigem\tEtapa\tData\tLiberada\tData liberada\tStatus\tItem\tObservação"
+    linhas = [cab,
+              "1003\t9999\tP1\tFB\tCONCRETAGEM\t2026-11-20 10:00\t0\t\t\t\t",
+              "1004\t9999\tP2\tFB\tARMACAO\t2026-11-18 08:00\t1\t2026-11-18 15:00\t\t\t",
+              "1004\t9999\tP2\tITEM\tVerificação de armação\t2026-11-18 08:00\t0\t\tR/A\tCobrimento\tespaçador faltando",
+              "1001\t9999\tVR1\tRECUSA\tPECA\t2026-11-10 00:00\t0\t\tR\t199999\tpode reaproveitar",
+              "\t\t\tVALOR\tITEM.STATUSA\t\t\t\tR\t12\t",
+              "\t\t\tVALOR\tITEM.STATUSA\t\t\t\tA\t3400\t"]
+    corpo = gzip.compress(("\n".join(linhas) + "\n").encode("latin-1"))
+    r = cliente.post("/api/qualidade", content=corpo, headers={"Authorization": "Bearer tk", "Content-Encoding": "gzip"}).json()
+    assert r == {"ok": True, "eventos": 4, "pecas": 3}
+    from app import qualidade as ql
+    pp = ql.por_peca(SessionLocal(), o.id)
+    assert pp["1003"]["aberta"] and not pp["1004"]["aberta"] and pp["1001"]["aberta"]
+    h = cliente.get(f"/obras/{o.id}").text
+    assert "Rejeitadas pela qualidade" in h and "Concretagem" in h and "espaçador faltando" in h and "código novo <b>199999</b>" in h
+    assert "<b style=\"color:#c62828\">2</b> / 3" in h          # na planta: 2 em aberto de 3 rejeitadas
+    hm = cliente.get(f"/plantas/{pid}/montagem").text
+    dados = json.loads(hm.split("const M=")[1].split(", PODE=")[0])
+    assert {m["p"]: m["rej"] for m in dados} == {"P1": 2, "P2": 1, "VR1": 2}
+    assert "Rejeitadas pela qualidade <b>3</b>" in hm
+    hi = cliente.get("/importar").text
+    assert "4 registros em 3 peças" in hi and "ITEM.STATUSA" in hi and "A (3400)" in hi
+    e = cliente.post("/api/qualidade/erro", content=gzip.compress(json.dumps({"erro": "Timeout expired", "colunas": "x"}).encode()),
+                     headers={"Authorization": "Bearer tk", "Content-Encoding": "gzip"})
+    assert e.json()["ok"] and "Timeout expired" in cliente.get("/importar").text

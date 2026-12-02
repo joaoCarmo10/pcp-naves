@@ -539,25 +539,35 @@ function Rodada-Aco($cfg, $e, [bool]$testar = $false) {
     $ult["hash"] = $h; $ult["enviado"] = (Get-Date).ToString("yyyy-MM-ddTHH:mm"); $e["aco"] = $ult
 }
 
-function Rodada-Montagem($cfg, $e, [bool]$testar = $false) {
-    if ((V $cfg "plannix" "modo" "desligado").ToLower() -ne "sql") { return }
-    if (-not (Test-Path (Join-Path $AQUI "montagem.sql"))) { return }
-    try { $r = Plannix-Sql-Ler $cfg "montagem.sql" }
+function Rodada-Consulta($cfg, $e, [bool]$testar, [string]$sqlArq, [string]$colArq, [string]$api, [string]$chave, [string]$rotulo) {
+    if ((V $cfg "plannix" "modo" "desligado").ToLower() -ne "sql") { return $null }
+    if (-not (Test-Path (Join-Path $AQUI $sqlArq))) { return $null }
+    try { $r = Plannix-Sql-Ler $cfg $sqlArq }
     catch {
-        # consulta não rodou (coluna com outro nome nesta versão do Plannix): manda ao app as colunas das tabelas
+        # consulta não rodou (coluna com outro nome nesta versão do Plannix, tempo esgotado...): manda ao app o erro e as colunas
         $msg = $_.Exception.Message; $col = ""
-        try { $col = [Text.Encoding]::GetEncoding(28591).GetString((Plannix-Sql-Ler $cfg "montagem_colunas.sql").corpo) } catch { $col = "colunas: " + $_.Exception.Message }
+        try { $col = [Text.Encoding]::GetEncoding(28591).GetString((Plannix-Sql-Ler $cfg $colArq).corpo) } catch { $col = "colunas: " + $_.Exception.Message }
         $j = @{ erro = $msg; colunas = $col } | ConvertTo-Json -Compress
-        try { [void](App $cfg "/api/montagem/erro" $UTF8.GetBytes($j)) } catch { }
-        throw ("consulta de montagem: " + $msg)
+        try { [void](App $cfg ($api + "/erro") $UTF8.GetBytes($j)) } catch { }
+        throw ("consulta " + $sqlArq + ": " + $msg)
     }
-    if ($testar) { Log ("Expedição e montagem (banco) OK: {0} linhas." -f $r.linhas); return }
+    if ($testar) { Log ("{0} (banco) OK: {1} linhas." -f $rotulo, $r.linhas); return $null }
     $h = Sha256Hex $r.corpo
-    $ult = $e["montagem"]; if (-not $ult) { $ult = @{} }
-    if ($ult["hash"] -eq $h) { Log "Expedição e montagem: sem mudança, nada enviado."; $e["montagem"] = $ult; return }
-    $x = App $cfg "/api/montagem" $r.corpo "text/tab-separated-values; charset=latin-1"
-    Log ("Expedição e montagem: enviado, {0} peças ({1} expedidas, {2} na obra, {3} montadas)." -f $x.pecas, $x.expedidas, $x.na_obra, $x.montadas)
-    $ult["hash"] = $h; $ult["enviado"] = (Get-Date).ToString("yyyy-MM-ddTHH:mm"); $e["montagem"] = $ult
+    $ult = $e[$chave]; if (-not $ult) { $ult = @{} }
+    if ($ult["hash"] -eq $h) { Log ($rotulo + ": sem mudança, nada enviado."); $e[$chave] = $ult; return $null }
+    $x = App $cfg $api $r.corpo "text/tab-separated-values; charset=latin-1"
+    $ult["hash"] = $h; $ult["enviado"] = (Get-Date).ToString("yyyy-MM-ddTHH:mm"); $e[$chave] = $ult
+    return $x
+}
+
+function Rodada-Montagem($cfg, $e, [bool]$testar = $false) {
+    $x = Rodada-Consulta $cfg $e $testar "montagem.sql" "montagem_colunas.sql" "/api/montagem" "montagem" "Expedição e montagem"
+    if ($x) { Log ("Expedição e montagem: enviado, {0} peças ({1} expedidas, {2} na obra, {3} montadas)." -f $x.pecas, $x.expedidas, $x.na_obra, $x.montadas) }
+}
+
+function Rodada-Qualidade($cfg, $e, [bool]$testar = $false) {
+    $x = Rodada-Consulta $cfg $e $testar "qualidade.sql" "qualidade_colunas.sql" "/api/qualidade" "qualidade" "Rejeições da qualidade"
+    if ($x) { Log ("Rejeições da qualidade: enviado, {0} registros em {1} peças." -f $x.eventos, $x.pecas) }
 }
 
 function Soma-Norm([string]$a, [string]$b) {
@@ -738,7 +748,7 @@ function Rodar($cfg, [bool]$forcar) {
     [IO.File]::WriteAllText($TRAVA, [string]$PID)
     $e = Ler-Estado; $erro = 0
     try {
-        foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Complementos", ${function:Rodada-Complementos}), @("Pranchas", ${function:Rodada-Pranchas}), @("Aco", ${function:Rodada-Aco}), @("Montagem", ${function:Rodada-Montagem}), @("Email", ${function:Rodada-Email}))) {
+        foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Complementos", ${function:Rodada-Complementos}), @("Pranchas", ${function:Rodada-Pranchas}), @("Aco", ${function:Rodada-Aco}), @("Montagem", ${function:Rodada-Montagem}), @("Qualidade", ${function:Rodada-Qualidade}), @("Email", ${function:Rodada-Email}))) {
             try { & $p[1] $cfg $e $false } catch { Log ($p[0] + ": ERRO " + $_.Exception.Message); $erro = 1 }
         }
         Gravar-Estado $e
@@ -756,7 +766,7 @@ try {
         "testar" {
             Log ("App: " + (V $cfg "app" "url"))
             try { $s = App $cfg "/api/autodoc/obras"; Log ("App OK. Obras ativas: " + (@($s.siglas) -join ", ")) } catch { Log ("App: ERRO " + $_.Exception.Message); exit 1 }
-            foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Complementos", ${function:Rodada-Complementos}), @("Pranchas", ${function:Rodada-Pranchas}), @("Aco", ${function:Rodada-Aco}), @("Montagem", ${function:Rodada-Montagem}), @("Email", ${function:Rodada-Email}))) {
+            foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Complementos", ${function:Rodada-Complementos}), @("Pranchas", ${function:Rodada-Pranchas}), @("Aco", ${function:Rodada-Aco}), @("Montagem", ${function:Rodada-Montagem}), @("Qualidade", ${function:Rodada-Qualidade}), @("Email", ${function:Rodada-Email}))) {
                 try { & $p[1] $cfg @{} $true } catch { Log ($p[0] + ": ERRO " + $_.Exception.Message) }
             }
         }
