@@ -291,6 +291,8 @@ def limpar_arquivos(db: Session) -> dict:
                 if str(p.relative_to(DATA_DIR)) not in manter:
                     livres += p.stat().st_size
                     p.unlink()
+    from .miniaturas import limpar as limpar_miniaturas
+    livres += limpar_miniaturas(manter)
     imp = DATA_DIR / "importacoes"   # cópias de arquivos importados: só os últimos 15 dias
     if imp.exists():
         limite = datetime.now().timestamp() - 15 * 86400

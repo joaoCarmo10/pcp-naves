@@ -2007,3 +2007,47 @@ def test_acessorios_estoque_e_baixa(cliente):
     assert novo.dim == "3 cm"
     cliente.post("/acessorios/avulsa", data={"acessorio_id": novo.id, "qtd": "20", "obra": "reposição"})
     assert ac.saldos(SessionLocal())[novo.id]["baixas"] == 20
+
+
+def test_card_planejar_desenho_e_complementos(cliente):
+    """Card da peça no Planejar: miniatura do desenho (prancha guardada), ampliada sob demanda, e complementos por família
+    com os consolos à parte."""
+    from sqlalchemy import select
+    from app import planejar as pl
+    from app import miniaturas as mn
+    from app.db import DATA_DIR, SessionLocal
+    from app.models import CadastroPeca, ComplementoPeca, Obra, Peca
+    cliente.post("/importar", files={"arquivo": ("obra.xls", COMPLETA)})
+    cliente.post("/obras/escolher", data={"obra": [str(o.id) for o in SessionLocal().query(Obra)]})
+    db = SessionLocal()
+    o = db.scalar(select(Obra))
+    p = db.scalar(select(Peca).where(Peca.fabricada.is_(False)).order_by(Peca.codigo))
+    rel = "pranchas/teste_pilar.pdf"
+    (DATA_DIR / "pranchas").mkdir(parents=True, exist_ok=True)
+    doc = pymupdf.open()
+    pg = doc.new_page(width=1190, height=842)
+    pg.draw_rect(pymupdf.Rect(300, 200, 500, 700), color=(0, 0, 0), width=2)
+    pg.insert_text((320, 190), "CONSOLO C03", fontsize=20)
+    doc.save(DATA_DIR / rel)
+    c = CadastroPeca(obra_id=o.id, peca=p.peca, etapas="", arquivo=rel)
+    db.add(c)
+    db.add(ComplementoPeca(codigo=p.codigo, sigla="9999", peca=p.peca, origem="banco", itens={"C03": 5, "C04": 5, "LUVA 16": 20},
+                           detalhes={"C03": {"tipo": "Consolo", "un": "und", "dim": "500 x 400 x 400"}, "C04": {"tipo": "Consolo", "un": "und"},
+                                     "LUVA 16": {"tipo": "Luva", "un": "und"}}))
+    db.commit()
+    g = next(x for x in pl.faltantes(db, None) if x["peca"] == p.peca)
+    assert g["mini"] == f"c/{c.id}" and g["cx"][0] == ["Consolo", 10] and ["Luva", 20] in g["cx"]
+    assert ["C03", 5, "500 x 400 x 400"] in g["cons"]
+    r = cliente.get(f"/miniatura/c/{c.id}.webp?t=m")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/webp"
+    from PIL import Image
+    import io
+    im = Image.open(io.BytesIO(r.content))
+    assert im.width <= 520 and im.height < im.width * 3        # margem branca cortada, proporção do desenho
+    assert cliente.get(f"/miniatura/c/{c.id}.webp?t=g").status_code == 200
+    assert cliente.get("/miniatura/c/99999.webp").status_code == 404
+    cliente.post("/planejar/revisao", data={"modo": "vazia", "dia": pl.hoje_bahia().isoformat()})
+    h = cliente.get("/planejar").text
+    assert 'id="f-mini"' in h and "lb-visor" in h and f'"mini": "c/{c.id}"' in h
+    assert mn.limpar({rel}) == 0 and len(list(mn.DIR.iterdir())) == 2
+    assert mn.limpar(set()) > 0 and not list(mn.DIR.iterdir())

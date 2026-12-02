@@ -78,22 +78,28 @@ def faltantes(db: Session, rev: RevisaoProg | None) -> list[dict]:
     armadas_app = {c for (c,) in db.execute(select(Armacao.codigo).where(Armacao.codigo.is_not(None)))}
     from . import autodoc
     from . import cadastro as cad
+    from . import ficha as fch
+    from .models import ComplementoPeca
     idx = cad.indice(db)
     ad = autodoc.indice(db)
     grupos: dict[tuple, dict] = {}
     q = select(Peca, Obra).join(Obra).where(Peca.fabricada.is_(False), Obra.ativa.is_(True))
-    for p, o in db.execute(q):
+    linhas = list(db.execute(q))
+    comps = {c.codigo: c for c in db.scalars(select(ComplementoPeca).where(ComplementoPeca.codigo.in_([p.codigo for p, _ in linhas] or [""])))}
+    for p, o in linhas:
         if p.codigo in ja:
             continue
         k = (o.id, p.peca, p.item, p.secao, p.comprimento, p.produto)
         g = grupos.get(k)
         if not g:
             c = cad.de_peca(idx, p)
+            dz = autodoc.de(ad, o.id, p.peca)
+            mini = f"c/{c.id}" if c and c.arquivo else (f"d/{dz.id}" if dz is not None and getattr(dz, "arquivo", "") else None)
             g = grupos[k] = {"obra": o.nome, "prio": o.prioridade or 99, "peca": p.peca, "secao": p.secao, "comp": p.comprimento,
                              "produto": p.produto, "codigos": [], "armadas": 0, "atrasadas": 0,
                              "prot": c.protensao if c else None, "aco": round(c.aco_passivo) if c and c.aco_passivo else None,
                              "e2": (c.etapa2_obs or "sim") if c and c.segunda_etapa else None,
-                             "ad": autodoc.resumo(autodoc.de(ad, o.id, p.peca))}
+                             "ad": autodoc.resumo(dz), "mini": mini, **_complementos_card(comps.get(p.codigo), fch)}
         g["codigos"].append(p.codigo)
         if p.codigo in atras:
             g["atrasadas"] += 1
@@ -104,6 +110,24 @@ def faltantes(db: Session, rev: RevisaoProg | None) -> list[dict]:
         g["codigos"].sort()
     out.sort(key=lambda g: (g["prio"], 0 if g["armadas"] else 1, g["obra"], g["produto"], chave_natural(g["peca"])))
     return out
+
+
+def _complementos_card(comp, fch) -> dict:
+    """Resumo dos complementos para o card: quantidade por família (consolo primeiro) e a lista dos consolos."""
+    if not comp:
+        return {}
+    fam: dict[str, float] = {}
+    cons = []
+    for nome, q in (comp.itens or {}).items():
+        if not isinstance(q, (int, float)) or not q:
+            continue
+        d = (comp.detalhes or {}).get(nome) or {}
+        f = fch.familia_do_item(nome, d)
+        fam[f] = fam.get(f, 0) + q
+        if f == "Consolo":
+            cons.append([fch.nome_item(nome), q, d.get("dim", "")])
+    ordem = sorted(fam.items(), key=lambda x: (x[0] != "Consolo", -x[1]))
+    return {"cx": [[f, round(q, 2)] for f, q in ordem], "cons": cons}
 
 
 def validar(f: Forma, d: date, pecas: list[Peca], ocupado: float) -> list[str]:

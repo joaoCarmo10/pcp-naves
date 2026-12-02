@@ -1,0 +1,51 @@
+<div id="lb" class="lb" hidden role="dialog" aria-modal="true" aria-labelledby="lb-tit">
+  <div class="lb-barra"><b id="lb-tit"></b><span class="meta" id="lb-sub"></span>
+    <span style="margin-left:auto;display:flex;gap:6px"><button type="button" class="sec" data-lbz="1.4" aria-label="Aproximar">+</button><button type="button" class="sec" data-lbz="0.7" aria-label="Afastar">−</button>
+    <button type="button" class="sec" id="lb-aj">Ajustar</button><a class="botao sec" id="lb-pdf" target="_blank" rel="noopener">Abrir PDF</a><button type="button" id="lb-x" aria-label="Fechar">×</button></span></div>
+  <div class="lb-visor" id="lb-visor"><img id="lb-img" alt=""><span class="meta" id="lb-carr">carregando…</span></div>
+</div>
+<style>
+  .cp-mini{display:block;width:100%;margin:5px 0 2px;padding:0;border:1px solid var(--linha);border-radius:5px;background:#fff;cursor:zoom-in;overflow:hidden}
+  .cp-mini img{display:block;width:100%;height:96px;object-fit:contain;background:#fff}
+  .cp-cx{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}
+  .cp-cx span{font-size:11px;padding:1px 6px;border-radius:8px;background:#eef1f5;color:#33475b}
+  .cp-cx span.cons{background:#fdf0e6;color:#8a4b14;font-weight:600}
+  .lb{position:fixed;inset:0;background:rgba(15,23,35,.72);z-index:1000;display:flex;flex-direction:column;padding:16px}
+  .lb[hidden]{display:none}
+  .lb-barra{display:flex;gap:10px;align-items:center;background:#fff;padding:8px 12px;border-radius:8px 8px 0 0}
+  .lb-barra button,.lb-barra .botao{padding:4px 10px}
+  .lb-visor{flex:1;position:relative;overflow:hidden;background:#fff;border-radius:0 0 8px 8px;cursor:grab;touch-action:none}
+  .lb-visor img{position:absolute;left:0;top:0;transform-origin:0 0;user-select:none;-webkit-user-drag:none;max-width:none}
+  .lb-visor .meta{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+</style>
+<script>
+(() => {
+// ---- desenho ampliado (clique na miniatura): arrastar e roda do mouse para zoom
+const lb = document.getElementById('lb'), lbImg = document.getElementById('lb-img'), lbV = document.getElementById('lb-visor');
+let lz = 1, lx = 0, ly = 0, lArr = null;
+const lbAp = () => { lbImg.style.transform = `translate(${lx}px,${ly}px) scale(${lz})`; };
+function lbAjustar() { const r = lbV.getBoundingClientRect(); if (!lbImg.naturalWidth) return;
+  lz = Math.min(r.width / lbImg.naturalWidth, r.height / lbImg.naturalHeight); lx = (r.width - lbImg.naturalWidth * lz) / 2; ly = (r.height - lbImg.naturalHeight * lz) / 2; lbAp(); }
+function lbZoom(f, cx, cy) { const nz = Math.min(4, Math.max(0.05, lz * f)); lx = cx - (cx - lx) * nz / lz; ly = cy - (cy - ly) * nz / lz; lz = nz; lbAp(); }
+window.abrirDesenho = function (g) {
+  document.getElementById('lb-tit').textContent = g.peca;
+  document.getElementById('lb-sub').textContent = `${g.obra} · ${g.produto}${g.secao ? ' · ' + g.secao : ''}${g.ad ? ' · desenho R' + g.ad.rev : ''}`;
+  const [t, id] = g.mini.split('/');
+  document.getElementById('lb-pdf').href = t === 'c' ? `/cadastro/${id}/pdf` : `/autodoc/desenho/${id}/pdf`;
+  document.getElementById('lb-carr').hidden = false; lbImg.style.visibility = 'hidden';
+  lbImg.onload = () => { document.getElementById('lb-carr').hidden = true; lbImg.style.visibility = ''; lbAjustar(); };
+  lbImg.onerror = () => { document.getElementById('lb-carr').textContent = 'Não consegui abrir o desenho. Use "Abrir PDF".'; };
+  lbImg.src = `/miniatura/${g.mini}.webp?t=g`; lbImg.alt = `Desenho de ${g.peca}`;
+  lb.hidden = false; document.getElementById('lb-x').focus();
+};
+const lbFechar = () => { lb.hidden = true; lbImg.removeAttribute('src'); };
+document.getElementById('lb-x').onclick = lbFechar;
+document.getElementById('lb-aj').onclick = lbAjustar;
+lb.querySelectorAll('[data-lbz]').forEach(b => b.onclick = () => { const r = lbV.getBoundingClientRect(); lbZoom(+b.dataset.lbz, r.width / 2, r.height / 2); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !lb.hidden) lbFechar(); });
+lbV.addEventListener('wheel', e => { e.preventDefault(); const r = lbV.getBoundingClientRect(); lbZoom(e.deltaY < 0 ? 1.15 : 0.87, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+lbV.addEventListener('pointerdown', e => { lArr = { sx: e.clientX - lx, sy: e.clientY - ly }; lbV.setPointerCapture(e.pointerId); });
+lbV.addEventListener('pointermove', e => { if (!lArr) return; lx = e.clientX - lArr.sx; ly = e.clientY - lArr.sy; lbAp(); });
+lbV.addEventListener('pointerup', () => { lArr = null; });
+})();
+</script>

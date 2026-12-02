@@ -482,6 +482,22 @@ def api_autodoc_pranchas(request: Request, n: int = 30, db: Session = Depends(ge
                                               for d in fila[:150]]}   # o PC baixa até acabar a lista ou dar 10 min
 
 
+@app.get("/miniatura/{tipo}/{oid}.webp")
+def miniatura(tipo: str, oid: int, t: str = "m", db: Session = Depends(get_db)):
+    """Miniatura do desenho da peça: c = prancha do cadastro, d = PDF do Autodoc. t = m (card) ou g (ampliada)."""
+    from . import miniaturas as mn
+    x = db.get(CadastroPeca, oid) if tipo == "c" else (db.get(DesenhoAutodoc, oid) if tipo == "d" else None)
+    if not x or not x.arquivo:
+        raise HTTPException(404, "Desenho não guardado no servidor.")
+    try:
+        f = mn.gerar(x.arquivo, t)
+    except Exception:
+        raise HTTPException(500, "Não consegui gerar a miniatura deste PDF.")
+    if not f:
+        raise HTTPException(404, "Desenho não guardado no servidor.")
+    return FileResponse(f, media_type="image/webp", headers={"Cache-Control": "private, max-age=86400"})
+
+
 @app.get("/autodoc/desenho/{did}/pdf")
 def autodoc_desenho_pdf(did: int, db: Session = Depends(get_db)):
     """O PDF da peça (cópia do Autodoc baixada pelo PC da fábrica), aberto direto no navegador."""

@@ -81,7 +81,8 @@
       <select id="f-obra" aria-label="Obra"><option value="">Todas as obras</option>{% for o in obras %}<option>{{ o }}</option>{% endfor %}</select>
       <div style="display:flex;gap:4px;min-width:0"><select id="f-prod" aria-label="Tipo de peça" style="flex:1;min-width:0"><option value="">Todos os tipos</option>{% for p in produtos %}<option>{{ p }}</option>{% endfor %}</select>
         <input id="f-busca" type="search" placeholder="Peça ou seção" aria-label="Buscar peça ou seção" style="flex:1;min-width:0;width:100%"></div>
-      <label class="meta" style="flex-direction:row;align-items:center;gap:4px"><input id="f-arm" type="checkbox" style="width:auto"> só armadas</label>
+      <div style="display:flex;gap:12px"><label class="meta" style="flex-direction:row;align-items:center;gap:4px"><input id="f-arm" type="checkbox" style="width:auto"> só armadas</label>
+        <label class="meta" style="flex-direction:row;align-items:center;gap:4px" title="Miniatura do desenho do projeto em cada peça (clique para ampliar)"><input id="f-mini" type="checkbox" style="width:auto" checked> desenhos</label></div>
     </div>
     <div id="lf-itens"></div>
   </aside>
@@ -122,12 +123,21 @@
 </form></dialog>
 <div id="pq-msg" class="pq-msg" role="status" aria-live="polite" hidden></div>
 
+{% include "_desenho_lb.html" %}
 <script>
 const REV = {{ r.id }};
 const FALT = {{ falt|tojson }};
 (() => {
   const lista = document.getElementById("lf-itens"), n = document.getElementById("lf-n");
-  const fo = document.getElementById("f-obra"), fp = document.getElementById("f-prod"), fb = document.getElementById("f-busca"), fa = document.getElementById("f-arm");
+  const fo = document.getElementById("f-obra"), fp = document.getElementById("f-prod"), fb = document.getElementById("f-busca"), fa = document.getElementById("f-arm"), fm = document.getElementById("f-mini");
+  try { fm.checked = localStorage.getItem("planejar_mini") !== "0"; } catch (e) {}
+  fm.addEventListener("change", () => { try { localStorage.setItem("planejar_mini", fm.checked ? "1" : "0"); } catch (e) {} desenha(); });
+  const fmtq = v => Number(v).toLocaleString("pt-BR", {maximumFractionDigits: 2});
+  const comps = g => !(g.cx && g.cx.length) ? "" : `<div class="cp-cx">${g.cx.map(([f, q]) => f === "Consolo"
+      ? `<span class="cons" title="${esc(g.cons.map(c => fmtq(c[1]) + "× " + c[0] + (c[2] ? " · " + c[2] : "")).join("\n"))}">${fmtq(q)} consolo${q > 1 ? "s" : ""}</span>`
+      : `<span>${fmtq(q)} ${esc(f.toLowerCase())}</span>`).join("")}</div>`;
+  const mini = g => g.mini && fm.checked ? `<button type="button" class="cp-mini" data-mini="${g.mini}" aria-label="Ampliar o desenho de ${esc(g.peca)}"><img loading="lazy" draggable="false" src="/miniatura/${g.mini}.webp?t=m" alt="Desenho de ${esc(g.peca)}" onerror="this.parentNode.remove()"></button>` : "";
+  lista.addEventListener("click", e => { const b = e.target.closest(".cp-mini"); if (!b) return; e.preventDefault(); abrirDesenho(FALT[+b.closest(".pq-item").dataset.i]); });
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
   const num = (v, d) => v == null ? "" : Number(v).toLocaleString("pt-BR", {minimumFractionDigits: d, maximumFractionDigits: d});
   function desenha() {
@@ -139,6 +149,7 @@ const FALT = {{ falt|tojson }};
       <div class="pq-item${g.ad && g.ad.bloqueado ? " bloq" : ""}" draggable="true" data-i="${i}">
         <div><b>${esc(g.peca)}</b> <span class="meta">${esc(g.produto)} · ${esc(g.secao)}${g.comp ? " · " + num(g.comp, 2) + " m" : ""}</span></div>
         <div class="meta">${esc(g.obra)}${g.armadas ? ` · <span class="tag-ok">${g.armadas} armada(s)</span>` : ""}${g.atrasadas ? ` · <b style="color:#d84315" title="Programadas em dia que já passou e não feitas: voltaram para a lista">${g.atrasadas} atrasada(s)</b>` : ""}${g.ad && g.ad.bloqueado ? ' · <b style="color:#a4161a">desenho bloqueado</b>' : ""}${g.e2 ? " · 2ª etapa" : ""}</div>
+        ${comps(g)}${mini(g)}
         <label class="pq-qtd">qtd <input type="number" min="1" max="${g.codigos.length}" value="1" aria-label="Quantas unidades de ${esc(g.peca)}"> de ${g.codigos.length}</label>
       </div>`).join("") + (gs.length > 400 ? `<p class="meta">Mostrando 400 de ${gs.length}. Use os filtros.</p>` : "");
   }
