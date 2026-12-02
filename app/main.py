@@ -963,7 +963,7 @@ def acessorios_baixa(request: Request, dia: str = "", q: str = "", db: Session =
     return tpl.TemplateResponse(request, "acessorios_baixa.html", {
         "dia": d, "pecas": ac.pecas_do_dia(db, d), "q": q, "achadas": achadas, "lotes": list(lotes.items())[:60], "cat": cat,
         "hoje0": hoje0, "fmt": ac.fmt, "aba": "baixa", "base": ultima_base(db), "flash": request.session.pop("flash", None),
-        "pode": request.state.nivel_pagina >= 2, "itens": sorted(cat.values(), key=lambda a: (a.familia, a.nome))})
+        "pode": request.state.nivel_pagina >= 2, "itens": sorted((a for a in cat.values() if a.familia not in ac.FORA), key=lambda a: (a.familia, a.nome))})
 
 
 @app.get("/acessorios/baixa/{codigo}", response_class=HTMLResponse)
@@ -1029,7 +1029,7 @@ def acessorios_estoque(request: Request, db: Session = Depends(get_db)):
     from . import acessorios as ac
     r = ac.painel(db, pl.hoje_bahia())
     usados = {l["a"].id for l in r["linhas"]}
-    cat = sorted(db.scalars(select(Acessorio)), key=lambda a: (a.id not in usados, a.familia, fch_chave_nat(a.nome)))
+    cat = sorted((a for a in db.scalars(select(Acessorio)) if a.familia not in ac.FORA), key=lambda a: (a.id not in usados, a.familia, fch_chave_nat(a.nome)))
     sal = ac.saldos(db)
     ult = list(db.scalars(select(MovAcessorio).where(MovAcessorio.tipo.in_(["entrada", "contagem", "ajuste"]))
                           .order_by(MovAcessorio.quando.desc(), MovAcessorio.id.desc()).limit(40)))
