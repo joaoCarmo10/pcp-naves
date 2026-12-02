@@ -544,6 +544,26 @@ def miniatura(tipo: str, oid: int, t: str = "m", db: Session = Depends(get_db)):
     return FileResponse(f, media_type="image/webp", headers={"Cache-Control": "private, max-age=86400"})
 
 
+@app.get("/autodoc/desenho/{did}/busca")
+def autodoc_desenho_busca(did: int, q: str = "", db: Session = Depends(get_db)):
+    """Linhas de texto do PDF do Autodoc que contêm o termo (ex.: SHORE), todas as páginas."""
+    import pymupdf
+    x = db.get(DesenhoAutodoc, did) or _404()
+    caminho = DATA_DIR / x.arquivo if x.arquivo else None
+    if not caminho or not caminho.exists():
+        raise HTTPException(404, "PDF ainda não baixado do Autodoc.")
+    termo = q.strip().upper()[:40]
+    out = []
+    with pymupdf.open(caminho) as doc:
+        for pg in doc:
+            for b in pg.get_text("dict")["blocks"]:
+                for ln in b.get("lines", []):
+                    t = " ".join(s_["text"] for s_ in ln["spans"]).strip()
+                    if t and (not termo or termo in t.upper()):
+                        out.append(t[:200])
+    return {"codigo": x.codigo, "linhas": out[:200]}
+
+
 @app.get("/autodoc/desenho/{did}/pdf")
 def autodoc_desenho_pdf(did: int, db: Session = Depends(get_db)):
     """O PDF da peça (cópia do Autodoc baixada pelo PC da fábrica), aberto direto no navegador."""
