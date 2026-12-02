@@ -15,7 +15,7 @@ from .db import DATA_DIR
 DIR = DATA_DIR / "miniaturas"
 LARGURA = {"m": 520, "g": 2600, "p": 560}
 QUALIDADE = {"m": 62, "g": 72, "p": 70}
-VERSAO_RECORTE = "3"    # muda quando a regra do recorte muda: as miniaturas da peça são refeitas
+VERSAO_RECORTE = "4"    # muda quando a regra do recorte muda: as miniaturas da peça são refeitas
 
 # títulos das vistas na prancha, na ordem de preferência para mostrar a peça
 _VISTAS = [r"VISTA\s+LATERAL", r"VISTA\s+FRONTAL", r"ELEVA[CÇ][AÃ]O", r"VISTA\s+[A-Z]\b", r"FORMA\b(?!.*ARMA)", r"FACE\s+[A-Z1-9]",
@@ -27,6 +27,80 @@ _sem = threading.Semaphore(2)
 
 def _nome(rel: str, t: str) -> str:
     return re.sub(r"[^\w.-]+", "_", rel)[-150:] + f"__{t}{VERSAO_RECORTE if t == 'p' else ''}.webp"
+
+
+def recorte_geo(pg, largura: int = 900):
+    """Retângulo da peça na prancha pela geometria: apaga textos e linhas longas (moldura, divisões), junta os traços
+    próximos em grupos e fica com o maior grupo que não é tabela nem carimbo (pouco texto dentro). None: não achou."""
+    import pymupdf
+    from PIL import Image, ImageDraw, ImageFilter
+    W, H = pg.rect.width, pg.rect.height
+    z = largura / W
+    pix = pg.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False, colorspace=pymupdf.csGRAY)
+    img = Image.frombytes("L", (pix.width, pix.height), pix.samples)
+    d = ImageDraw.Draw(img)
+    textos = []
+    for b in pg.get_text("dict")["blocks"]:
+        if b.get("type") == 1:          # imagem embutida (logo): fora
+            r = pymupdf.Rect(b["bbox"])
+            d.rectangle([r.x0 * z, r.y0 * z, r.x1 * z, r.y1 * z], fill=255)
+            continue
+        for ln in b.get("lines", []):
+            r = pymupdf.Rect(ln["bbox"])
+            textos.append(r)
+            d.rectangle([r.x0 * z - 1, r.y0 * z - 1, r.x1 * z + 1, r.y1 * z + 1], fill=255)
+    for dr in pg.get_drawings():        # linhas longas: moldura e divisões da folha
+        for it in dr.get("items", []):
+            if it[0] == "l":
+                a, b_ = it[1], it[2]
+                if abs(a.y - b_.y) < 1 and abs(a.x - b_.x) > 0.45 * W or abs(a.x - b_.x) < 1 and abs(a.y - b_.y) > 0.45 * H:
+                    d.line([a.x * z, a.y * z, b_.x * z, b_.y * z], fill=255, width=3)
+            elif it[0] == "re":
+                r = it[1]
+                if r.width > 0.6 * W or r.height > 0.6 * H:
+                    d.rectangle([r.x0 * z, r.y0 * z, r.x1 * z, r.y1 * z], outline=255, width=3)
+    tinta = img.point(lambda v: 255 if v < 200 else 0)
+    tinta = tinta.filter(ImageFilter.MaxFilter(9))          # junta traços vizinhos da mesma vista
+    passo = 3
+    g = tinta.resize((tinta.width // passo, tinta.height // passo), Image.BOX).point(lambda v: 1 if v > 20 else 0)
+    gw, gh = g.size
+    px = g.load()
+    visto = bytearray(gw * gh)
+    comps = []
+    for y in range(gh):
+        for x in range(gw):
+            if not px[x, y] or visto[y * gw + x]:
+                continue
+            pilha = [(x, y)]
+            visto[y * gw + x] = 1
+            x0 = x1 = x
+            y0 = y1 = y
+            n = 0
+            while pilha:
+                cx, cy = pilha.pop()
+                n += 1
+                x0, x1, y0, y1 = min(x0, cx), max(x1, cx), min(y0, cy), max(y1, cy)
+                for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                    if 0 <= nx < gw and 0 <= ny < gh and px[nx, ny] and not visto[ny * gw + nx]:
+                        visto[ny * gw + nx] = 1
+                        pilha.append((nx, ny))
+            k = passo / z
+            comps.append((pymupdf.Rect(x0 * k, y0 * k, (x1 + 1) * k, (y1 + 1) * k), n))
+    melhor, nota_m = None, 0.0
+    for r, n in comps:
+        if r.width > 0.85 * W or r.height > 0.85 * H or r.width * r.height < 0.002 * W * H:
+            continue
+        dentro = [t for t in textos if r.contains(pymupdf.Point((t.x0 + t.x1) / 2, (t.y0 + t.y1) / 2))]
+        area_txt = sum(t.width * t.height for t in dentro)
+        if area_txt > 0.10 * r.width * r.height or len(dentro) > 40:     # tabela, carimbo, lista de ferros
+            continue
+        nota = r.width * r.height
+        if nota > nota_m:
+            melhor, nota_m = r, nota
+    if not melhor:
+        return None
+    m = 0.02 * max(melhor.width, melhor.height)
+    return (melhor + (-m, -m, m, m)) & pg.rect
 
 
 def recorte(pg) -> "object | None":
@@ -64,7 +138,7 @@ def recorte(pg) -> "object | None":
     return clip
 
 
-def gerar(rel: str, t: str = "m") -> Path | None:
+def gerar(rel: str, t: str = "m", alg: str = "geo") -> Path | None:
     """Caminho da miniatura do PDF (relativo a DATA_DIR); cria se ainda não existe ou se o PDF mudou."""
     import pymupdf
     from PIL import Image, ImageOps
@@ -74,6 +148,8 @@ def gerar(rel: str, t: str = "m") -> Path | None:
         return None
     DIR.mkdir(parents=True, exist_ok=True)
     out = DIR / _nome(rel, t)
+    if t == "p" and alg != "geo":
+        out = DIR / _nome(rel, t).replace(".webp", f"_{alg}.webp")
     if out.exists() and out.stat().st_mtime >= pdf.stat().st_mtime:
         return out
     with _sem:
@@ -84,7 +160,7 @@ def gerar(rel: str, t: str = "m") -> Path | None:
             clip = None
             if t == "p":
                 try:
-                    clip = recorte(pg)
+                    clip = recorte_geo(pg) if alg == "geo" else recorte(pg)
                 except Exception:   # noqa: BLE001  prancha estranha: fica a folha inteira
                     clip = None
             area = clip or pg.rect
