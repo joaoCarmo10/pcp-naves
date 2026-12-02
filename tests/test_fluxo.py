@@ -2054,10 +2054,10 @@ def test_card_planejar_desenho_e_complementos(cliente):
     assert cliente.get(f"/miniatura/c/{c.id}.webp?t=g").status_code == 200
     rp = cliente.get(f"/miniatura/c/{c.id}.webp?t=p")                      # só a vista lateral da peça
     ip = Image.open(io.BytesIO(rp.content))
-    assert rp.status_code == 200 and ip.width / ip.height > 4
+    assert rp.status_code == 200 and ip.width / ip.height > 3
     with pymupdf.open(DATA_DIR / rel) as dd:
-        clip = mn.recorte(dd[0])
-    assert 255 < clip.y0 < 275 and clip.y1 < 450 and clip.x1 < 700
+        clip = mn.recorte_geo(dd[0])
+    assert 400 < clip.y0 < 460 < 560 < clip.y1 and clip.x1 < 700     # maior grupo de traços: o corte longitudinal (500 x 100)
     assert cliente.get("/miniatura/c/99999.webp").status_code == 404
     cliente.post("/planejar/revisao", data={"modo": "vazia", "dia": pl.hoje_bahia().isoformat()})
     h = cliente.get("/planejar").text

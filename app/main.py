@@ -483,14 +483,14 @@ def api_autodoc_pranchas(request: Request, n: int = 30, db: Session = Depends(ge
 
 
 @app.get("/miniatura/{tipo}/{oid}.webp")
-def miniatura(tipo: str, oid: int, t: str = "m", alg: str = "geo", db: Session = Depends(get_db)):
+def miniatura(tipo: str, oid: int, t: str = "m", db: Session = Depends(get_db)):
     """Miniatura do desenho da peça: c = prancha do cadastro, d = PDF do Autodoc. t = m (card) ou g (ampliada)."""
     from . import miniaturas as mn
     x = db.get(CadastroPeca, oid) if tipo == "c" else (db.get(DesenhoAutodoc, oid) if tipo == "d" else None)
     if not x or not x.arquivo:
         raise HTTPException(404, "Desenho não guardado no servidor.")
     try:
-        f = mn.gerar(x.arquivo, "m" if t == "p" else t)   # recorte da peça desligado até sair do processo do app
+        f = mn.gerar(x.arquivo, t)
     except Exception:
         raise HTTPException(500, "Não consegui gerar a miniatura deste PDF.")
     if not f:
