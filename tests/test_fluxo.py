@@ -2189,11 +2189,14 @@ def test_rdf_producao_fechamento_e_email(cliente):
     assert ls["1002"]["status"] == "NO PRAZO" and ls["1002"]["troca"] == "1001"
     assert ls["1003"]["cadeia"]["ARMACAO"]["st"] == "ok" and ls["1003"]["cadeia"]["FORMA"]["st"] == "ok"
     assert ls["1003"]["cadeia"]["QUALIDADE"]["st"] == "ok" and ls["1003"]["equipe"] == "Equipe Própria N3"
+    assert ls["1003"]["lib"]["qual_st"] == "ok" and "27/11" in ls["1003"]["lib"]["qual"]          # liberada pela qualidade
+    assert ls["1004"]["lib"]["proj_st"] == "sd" and ls["1004"]["lib"]["qual"] == ""              # sem desenho; não concretou
     assert ls["1004"]["sug_causa"] == "Fôrma" and "PX" in ls["1004"]["sug_detalhe"]
     assert ls["1007"]["sug_causa"] == "Armação" and "sem bip de armação" in ls["1007"]["sug_detalhe"]
     assert p["kpi"]["prog"] == 4 and p["kpi"]["no_prazo"] == 2 and p["kpi"]["ppc"] == 0.5 and p["kpi"]["sem_causa"] == 2
     assert [x["codigo"] for x in p["fora"]] == ["1005"] and p["fora"][0]["tipo"] == "não programada"
     h = cliente.get("/rdf/producao?dia=2026-11-25&nave=N3").text
+    assert "Liberada?" in h and "liberada pela qualidade" in h
     assert "Relatório diário de fabricação" in h and "50,0%" in h and "trocada pela 1001" in h and "Fora do programa" in h
     assert "revisada depois do início do turno" in h
     assert h.count('class="jus"') == 2 and "sugerida pelo app (confirme)" in h          # causa lançada direto no RDF

@@ -337,7 +337,31 @@ def cadeia_peca(p: Peca | None, d: date, bp: dict, lidas: set, armada_app: datet
 
 
 # ---------------------------------------------------------------- causa sugerida
-def sugerir(l, cad: dict, rej: list[Rejeicao], forma_ocupada: str) -> tuple[str, str]:
+def liberacao(p: Peca | None, desenho, cad: dict, rej: list[Rejeicao]) -> dict:
+    """Se a peça está liberada: o projeto (desenho no Autodoc) para fabricar e, depois de concretada, a qualidade."""
+    from .qualidade import valida
+    if desenho is None:
+        proj, proj_st = "sem desenho no Autodoc", "sd"
+    elif desenho.bloqueado:
+        proj, proj_st = f"projeto não liberado ({desenho.status or 'bloqueado'})", "nao"
+    else:
+        proj, proj_st = f"projeto liberado{' (rev ' + str(desenho.revisao) + ')' if desenho.revisao else ''}", "ok"
+    qual, qual_st = "", ""
+    if p and (p.fabricada or p.data_fabricacao):
+        abertas = [r for r in rej if valida(r) and r.origem != "RECUSA" and not r.liberada]
+        q = cad.get("QUALIDADE") or {}
+        if abertas:
+            qual, qual_st = f"rejeição em aberto ({abertas[-1].etapa or 'inspeção'})", "nao"
+        elif q.get("st") in ("ok", "atraso"):
+            qual, qual_st = f"liberada pela qualidade {q.get('dia', '')}".strip(), "ok"
+        elif q.get("st") == "sd" or not q:
+            qual, qual_st = "liberação: chega com a leitura dos bips", "sd"
+        else:
+            qual, qual_st = "aguardando liberação da qualidade", "agu"
+    return {"proj": proj, "proj_st": proj_st, "qual": qual, "qual_st": qual_st}
+
+
+def sugerir(l, cad: dict, rej: list[Rejeicao], forma_ocupada: str, lib: dict | None = None) -> tuple[str, str]:
     """Causa provável de a peça não ter concretado, pela primeira etapa que falhou. ('', '') = sem sugestão."""
     d = l.item.data
     from .qualidade import valida
@@ -345,6 +369,8 @@ def sugerir(l, cad: dict, rej: list[Rejeicao], forma_ocupada: str) -> tuple[str,
     if abertas:
         r = abertas[-1]
         return "Qualidade / retrabalho", f"rejeição em aberto desde {r.data:%d/%m}: {r.etapa or 'inspeção'}"
+    if lib and lib.get("proj_st") == "nao":
+        return "Projeto / liberação", lib["proj"]
     arm, cor = cad.get("ARMACAO") or {}, cad.get("CORTEDOBRA") or {}
     if arm.get("st") == "falta":
         return "Armação", f"sem bip de armação até {f_d(d)} {TURNO:02d}h" + (" (corte e dobra também sem bip)" if cor.get("st") == "falta" else "")
@@ -437,6 +463,9 @@ def producao(db: Session, d: date, nave: str = "", pre: tuple | None = None) -> 
     esp = itens_espelho(db, ref, vig, d) if ref else {}
     ocup = _formas_ocupadas(d, antes)
 
+    from . import autodoc
+    ad_idx = autodoc.indice(db)
+    obra_id = {o.nome: o.id for o in db.scalars(select(Obra))}
     # linhas do programa (uma por item; peças iguais na mesma fôrma ficam juntas na tela)
     for l in ls:
         i, p = l.item, l.peca
@@ -453,9 +482,10 @@ def producao(db: Session, d: date, nave: str = "", pre: tuple | None = None) -> 
         else:
             sit = "não concretou"
         ap = l.ap if (l.ap and l.ap.causa) else (esp[i.id].apontamento if i.id in esp and esp[i.id].apontamento else l.ap)
+        lib = liberacao(p, autodoc.de(ad_idx, p.obra_id if p else obra_id.get(i.obra), i.peca), cad, rej.get(i.codigo, []))
         sug_c, sug_d = ("", "")
         if not feito and l.status != "PENDENTE":
-            sug_c, sug_d = sugerir(l, cad, rej.get(i.codigo, []), ocup.get(i.forma, ""))
+            sug_c, sug_d = sugerir(l, cad, rej.get(i.codigo, []), ocup.get(i.forma, ""), lib)
         cad_bip = cad.get("CONCRETAGEM", {})
         r["linhas"].append({
             "item_id": i.id, "codigo": i.codigo or "", "peca": i.peca, "obra": i.obra, "produto": i.produto, "forma": i.forma,
@@ -464,7 +494,7 @@ def producao(db: Session, d: date, nave: str = "", pre: tuple | None = None) -> 
             "causa": (ap.causa if ap else "") or "", "detalhe": (ap.comentario if ap else "") or "",
             "acao": (ap.acao if ap else "") or "", "resp": (ap.responsavel if ap else "") or "",
             "sug_causa": sug_c, "sug_detalhe": sug_d,
-            "rej": [{"etapa": x.etapa, "data": f_d(x.data), "liberada": x.liberada} for x in rej.get(i.codigo, [])]})
+            "lib": lib, "rej": [{"etapa": x.etapa, "data": f_d(x.data), "liberada": x.liberada} for x in rej.get(i.codigo, [])]})
 
     # fora do programa: concretadas no dia nesta nave e que não estavam no programa do dia
     feitas_dia = list(db.scalars(select(Peca).where(Peca.data_fabricacao == d)))
