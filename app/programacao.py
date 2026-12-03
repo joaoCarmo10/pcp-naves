@@ -188,7 +188,7 @@ def linhas(db: Session, rev: RevisaoProg, inicio: date | None = None, fim: date 
     itens = list(db.scalars(q.order_by(ItemProg.data, ItemProg.nave, ItemProg.forma, ItemProg.obra, ItemProg.peca)))
     cods = {i.codigo for i in itens if i.codigo}
     pecas = {p.codigo: p for p in db.scalars(select(Peca).where(Peca.codigo.in_(cods)))} if cods else {}
-    acompanhadas = {o.nome for o in db.scalars(select(Obra)) if o.pecas}
+    acompanhadas = set(db.scalars(select(Obra.nome).where(select(Peca.id).where(Peca.obra_id == Obra.id).exists())))
     lotes = _lotes_sem_codigo(db, [i for i in itens if not i.codigo and i.qtd > 1])
     subst = substitutas(db, rev)
     out = []

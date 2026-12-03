@@ -47,7 +47,7 @@
     {% for e in r.etapas %}
     <div><div class="n">{{ e.nome }} · D{{ '%+d' % e.off if e.off else '' }}</div>
       <b class="{% if e.ppc is not none %}{{ 'st-ok' if e.ppc >= 0.9 else 'st-atr' if e.ppc >= 0.75 else 'st-nao' }}{% endif %}">{% if e.sd %}sem dado{% elif e.n == 0 %}-{% elif e.andamento %}{{ e.ok }} de {{ e.n }}{% else %}{{ m.pct(e.ppc) }}{% endif %}</b>
-      <div class="d">{% if e.sd %}chega com a leitura dos bips{% elif e.andamento %}prazo {{ e.prazo }} · em andamento{% else %}prazo {{ e.prazo }}{% if e.atraso %} · {{ e.atraso }} atrasada{{ 's' if e.atraso > 1 }}{% endif %}{% if e.falta %} · {{ e.falta }} sem bip{% endif %}{% endif %}</div></div>
+      <div class="d">{% if e.sd %}chega com a leitura dos bips{% elif e.andamento %}prazo {{ e.prazo }} · em andamento{% else %}prazo {{ e.prazo }}{% if e.atraso %} · {{ e.atraso }} atrasada{{ 's' if e.atraso > 1 }}{% endif %}{% if e.falta %} · {{ e.falta }} {{ 'não concretadas' if e.etapa == 'CONCRETAGEM' else 'sem bip' }}{% endif %}{% endif %}</div></div>
     {% endfor %}
   </div>
 </section>

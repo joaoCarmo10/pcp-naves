@@ -2999,11 +2999,12 @@ def rdf_fechamento(request: Request, dia: str | None = None, nave: str = "", db:
     from . import rdf
     abertos = rdf.dias_abertos(db)
     d = _data(dia)
-    if not d or nave not in rdf.NAVES:
+    if not d or nave not in rdf.NAVES:   # sem escolha: o primeiro dia aberto com causa faltando
         alvo = next((a for a in abertos if not a["fechado"] and a["sem_causa"]), None) or next((a for a in abertos if not a["fechado"]), None)
         if alvo:
-            return RedirectResponse(f"/rdf/fechamento?dia={alvo['dia']}&nave={alvo['nave']}", status_code=303)
-        d, nave = d or rdf.ultimo_dia(), nave if nave in rdf.NAVES else "N1"
+            d, nave = date.fromisoformat(alvo["dia"]), alvo["nave"]
+        else:
+            d, nave = d or rdf.ultimo_dia(), nave if nave in rdf.NAVES else "N1"
     x = rdf.rdf_dia(db, d, nave)
     r = x.retrato if x and x.fechado_em and x.retrato else rdf.producao(db, d, nave)
     return tpl.TemplateResponse(request, "rdf_fechamento.html", {

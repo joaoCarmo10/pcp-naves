@@ -64,9 +64,9 @@
     {% else %}<tr><td colspan="5" style="color:var(--suave)">Nenhuma.</td></tr>{% endfor %}</tbody></table></div>
 </section>
 </div>
-<section class="rdf-kpis" aria-label="Outros indicadores">
+{% if p.disciplina.n %}<section class="rdf-kpis" aria-label="Outros indicadores">
   <div class="rdf-kpi {{ m.classe(p.disciplina.pct) }}"><div class="n">Disciplina de bip</div><b>{{ m.pct(p.disciplina.pct) }}</b><div class="d">{{ p.disciplina.mesmo }} de {{ p.disciplina.n }} bips registrados no mesmo turno da etapa</div></div>
-</section>
+</section>{% endif %}
 <p class="nota">Custo, valor agregado e produtividade (HH/m³, kg/HH) entram na próxima etapa, depois de validar homens × horas dos bips e os parâmetros de custo.</p>
 </div>
 {% endblock %}

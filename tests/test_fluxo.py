@@ -2132,7 +2132,7 @@ def test_rdf_producao_fechamento_e_email(cliente):
     pc["1003"].peso_aco_frouxo, pc["1004"].peso_aco_frouxo = 100.0, 50.0
     db.add_all([Peca(obra_id=o.id, codigo="1005", peca="L9", produto="LAJE", volume=0.8, fabricada=True, data_fabricacao=D, forma_fab="NAVE 3 - F7"),
                 Peca(obra_id=o.id, codigo="1006", peca="PX", produto="PILAR", volume=1.0),
-                Peca(obra_id=o.id, codigo="1007", peca="L3", produto="LAJE", volume=0.8)])
+                Peca(obra_id=o.id, codigo="1007", peca="L3", produto="LAJE", volume=0.8, peso_aco_frouxo=30.0)])
 
     def rev(nome, criada, mover_p2):
         r = RevisaoProg(nome=nome, inicio=date(2026, 11, 16), fim=date(2026, 11, 28), criada_em=criada)
@@ -2173,7 +2173,7 @@ def test_rdf_producao_fechamento_e_email(cliente):
     assert ls["1003"]["cadeia"]["ARMACAO"]["st"] == "ok" and ls["1003"]["cadeia"]["FORMA"]["st"] == "ok"
     assert ls["1003"]["cadeia"]["QUALIDADE"]["st"] == "ok" and ls["1003"]["equipe"] == "Equipe Própria N3"
     assert ls["1004"]["sug_causa"] == "Fôrma" and "PX" in ls["1004"]["sug_detalhe"]
-    assert ls["1007"]["sug_causa"] == "Armação" and "sem bip de corte e dobra" in ls["1007"]["sug_detalhe"]
+    assert ls["1007"]["sug_causa"] == "Armação" and "sem bip de armação" in ls["1007"]["sug_detalhe"]
     assert p["kpi"]["prog"] == 4 and p["kpi"]["no_prazo"] == 2 and p["kpi"]["ppc"] == 0.5 and p["kpi"]["sem_causa"] == 2
     assert [x["codigo"] for x in p["fora"]] == ["1005"] and p["fora"][0]["tipo"] == "não programada"
     h = cliente.get("/rdf/producao?dia=2026-11-25&nave=N3").text
@@ -2213,7 +2213,7 @@ def test_rdf_producao_fechamento_e_email(cliente):
     # armação de 24/11 (lista para 25/11 = programa de referência, sem divulgação)
     a = rdf.armacao(SessionLocal(), date(2026, 11, 24))
     st = {x["codigo"]: x["st"] for x in a["linhas"]}
-    assert st["1003"] == "no prazo" and st["1004"] == "no prazo" and st["1007"] == "sem bip"
+    assert st["1003"] == "no prazo" and st["1004"] == "no prazo" and st["1007"] == "sem bip" and a["sem_aco"] == ["VR1"]
     assert a["kpi"]["kg_ok"] == 150.0 and {e["nome"] for e in a["equipes"]} == {"Equipe Própria N3", "MEL Armação"}
     ha = cliente.get("/rdf/armacao?dia=2026-11-24").text
     assert "Controle de bip" in ha and "MEL Armação" in ha

@@ -296,7 +296,7 @@ def cadeia_peca(p: Peca | None, d: date, bp: dict, lidas: set, armada_app: datet
             b = _primeiro(bp.get(et, []))
             if b:
                 quando, eq = b.quando, nome_equipe(eqs, b.equipe)
-            elif not tem and p:   # bips ainda não lidos: usa a hora que já vem no "all data" do Plannix
+            elif not tem and p and et in ("CORTEDOBRA", "ARMACAO"):   # bips ainda não lidos: hora do "all data" do Plannix
                 h = p.hora_armacao if et == "ARMACAO" else p.hora_corte_dobra
                 if h:
                     quando, fonte = h, "Plannix (última hora)"
@@ -330,40 +330,33 @@ def sugerir(l, cad: dict, rej: list[Rejeicao], forma_ocupada: str) -> tuple[str,
     abertas = [r for r in rej if not r.liberada and r.data and r.data.date() <= d]
     if abertas:
         r = abertas[-1]
-        return "Qualidade / retrabalho", f"rejeitada na {r.etapa.lower() or 'inspeção'} em {r.data:%d/%m}"
-    for et in ("CORTEDOBRA", "ARMACAO"):
-        c = cad.get(et) or {}
-        if c.get("st") == "falta":
-            return "Armação", f"sem bip de {NOME_ETAPA[et].lower()} até {f_d(d)} {TURNO:02d}h"
+        return "Qualidade / retrabalho", f"rejeição em aberto desde {r.data:%d/%m}: {r.etapa or 'inspeção'}"
+    arm, cor = cad.get("ARMACAO") or {}, cad.get("CORTEDOBRA") or {}
+    if arm.get("st") == "falta":
+        return "Armação", f"sem bip de armação até {f_d(d)} {TURNO:02d}h" + (" (corte e dobra também sem bip)" if cor.get("st") == "falta" else "")
     if forma_ocupada:
         return "Fôrma", forma_ocupada
     c = cad.get("FORMA") or {}
     if c.get("st") == "falta":
         return "Fôrma", f"sem bip de fôrma pronta em {f_d(d)}"
-    for et in ("CORTEDOBRA", "ARMACAO"):
-        c = cad.get(et) or {}
-        if c.get("st") == "atraso" and c.get("dia"):
-            return "Armação", f"{NOME_ETAPA[et].lower()} bipada só em {c['quando']} (prazo {c['prazo']})"
+    if arm.get("st") == "atraso" and arm.get("dia") and arm["dia"] and arm.get("quando"):
+        return "Armação", f"armação bipada só em {arm['quando']} (prazo {arm['prazo']})"
     return "", ""
 
 
-def _formas_ocupadas(db: Session, ref: RevisaoProg, d: date, linhas_dia, vig: RevisaoProg | None) -> dict[str, str]:
-    """Fôrma (nome na programação) -> por que estava ocupada no dia: peça atrasada de outro dia concretada nela no dia,
-    ou peça programada antes nela que ainda não tinha saído."""
-    rv = vig or ref
-    antes = list(db.scalars(select(ItemProg).where(ItemProg.revisao_id == rv.id, ItemProg.data < d,
-                                                   ItemProg.data >= d - timedelta(days=30), ItemProg.codigo.is_not(None))))
-    cods = {i.codigo for i in antes}
-    pecas = {p.codigo: p for p in db.scalars(select(Peca).where(Peca.codigo.in_(cods)))} if cods else {}
+def _formas_ocupadas(d: date, antes: list) -> dict[str, str]:
+    """Fôrma (nome na programação) -> por que estava ocupada no dia, pelas linhas do programa de referência dos 30 dias
+    anteriores (com a regra das peças idênticas): peça atrasada concretada nela no dia, ou fila da fôrma atrasada
+    (peça programada antes nela que ainda não tinha saído)."""
     out = {}
-    for i in sorted(antes, key=lambda i: i.data):
-        p = pecas.get(i.codigo)
-        if not i.forma or not p:
+    for l in sorted(antes, key=lambda l: l.item.data):
+        i = l.item
+        if not i.forma or i.data >= d:
             continue
-        if p.data_fabricacao == d:
-            out.setdefault(i.forma, f"fôrma ocupada pela {i.peca}, programada para {f_d(i.data)} e concretada hoje")
-        elif not p.fabricada:
-            out.setdefault(i.forma, f"fôrma com a {i.peca} atrasada (programada para {f_d(i.data)})")
+        if l.data_fab == d:
+            out[i.forma] = f"fôrma ocupada pela {i.peca}, programada para {f_d(i.data)} e concretada hoje"
+        elif l.status in ("NÃO REALIZADA", "PENDENTE") or (l.data_fab and l.data_fab > d):
+            out.setdefault(i.forma, f"fila da fôrma atrasada: {i.peca} (programada para {f_d(i.data)}) ainda não tinha saído")
     return out
 
 
@@ -375,9 +368,10 @@ def _vol(l) -> float:
     return i.volume * (l.qtd / i.qtd) if i.qtd else i.volume
 
 
-def linhas_periodo(db: Session, ini: date, fim: date) -> dict[date, tuple]:
-    """Programado x realizado de cada dia contra o seu programa de referência: {dia: (ref, linhas)}. Dias com a mesma
-    revisão de referência são calculados juntos (o cálculo das substitutas é da revisão inteira)."""
+def linhas_periodo(db: Session, ini: date, fim: date, margem: int = 30) -> dict[date, tuple]:
+    """Programado x realizado de cada dia contra o seu programa de referência: {dia: (ref, linhas do dia, linhas dos 30
+    dias anteriores)}. Dias com a mesma revisão de referência são calculados juntos (as substitutas são da revisão
+    inteira)."""
     hoje = hoje_prod()
     refs: dict[int, list[date]] = defaultdict(list)
     rv: dict[int, RevisaoProg] = {}
@@ -391,16 +385,16 @@ def linhas_periodo(db: Session, ini: date, fim: date) -> dict[date, tuple]:
     out = {}
     for rid, ds in refs.items():
         por = defaultdict(list)
-        for l in pg.linhas(db, rv[rid], min(ds), max(ds), hoje=hoje):
+        for l in pg.linhas(db, rv[rid], min(ds) - timedelta(days=margem), max(ds), hoje=hoje):
             por[l.item.data].append(l)
         for d in ds:
-            out[d] = (rv[rid], por.get(d, []))
+            out[d] = (rv[rid], por.get(d, []), [l for k in range(1, margem + 1) for l in por.get(d - timedelta(days=k), [])])
     return out
 
 
 def producao(db: Session, d: date, nave: str = "", pre: tuple | None = None) -> dict:
     """Tudo o que o RDF de produção mostra para a nave ('' = todas) no dia. Só tipos simples: vira o retrato do dia.
-    pre = (revisão de referência, linhas do dia) já calculados por linhas_periodo."""
+    pre = (revisão de referência, linhas do dia, linhas dos 30 dias anteriores) já calculados por linhas_periodo."""
     hoje = hoje_prod()
     ref = pre[0] if pre else revisao_referencia(db, d)
     vig = revisao_vigente(db, d)
@@ -408,7 +402,13 @@ def producao(db: Session, d: date, nave: str = "", pre: tuple | None = None) -> 
          "em_andamento": d >= hoje, "linhas": [], "fora": [], "gerado": f_dh(agora())}
     lidas = etapas_lidas(db)
     r["lidas"] = sorted(lidas)
-    todas = pre[1] if pre else (pg.linhas(db, ref, d, d, hoje=hoje) if ref else [])
+    if pre:
+        todas, antes = pre[1], pre[2]
+    elif ref:
+        ls_ = pg.linhas(db, ref, d - timedelta(days=30), d, hoje=hoje)
+        todas, antes = [l for l in ls_ if l.item.data == d], [l for l in ls_ if l.item.data < d]
+    else:
+        todas, antes = [], []
     if ref:
         r["ref"] = {"id": ref.id, "nome": ref.nome, "publicada": f_dh(local(ref.criada_em)),
                     "mudou": bool(vig and vig.id != ref.id), "vig": vig.nome if vig and vig.id != ref.id else ""}
@@ -421,7 +421,7 @@ def producao(db: Session, d: date, nave: str = "", pre: tuple | None = None) -> 
     for x in db.scalars(select(Rejeicao).where(Rejeicao.codigo.in_({l.item.codigo for l in ls if l.item.codigo})).order_by(Rejeicao.data)):
         rej[x.codigo].append(x)
     esp = itens_espelho(db, ref, vig, d) if ref else {}
-    ocup = _formas_ocupadas(db, ref, d, ls, vig) if ref and d < hoje + timedelta(days=1) else {}
+    ocup = _formas_ocupadas(d, antes)
 
     # linhas do programa (uma por item; peças iguais na mesma fôrma ficam juntas na tela)
     for l in ls:
@@ -623,16 +623,16 @@ def reabrir(db: Session, d: date, area: str, quem: str) -> None:
         db.commit()
 
 
-def dias_abertos(db: Session, dias: int = 21) -> list[dict]:
+def dias_abertos(db: Session, dias: int = 14) -> list[dict]:
     """Dias com programa nas naves, dos últimos 'dias', com a situação do fechamento e quantas peças não cumpridas
     ainda estão sem causa (causa da revisão de referência ou do item igual na vigente)."""
     fim = ultimo_dia()
     ini = fim - timedelta(days=dias)
     fechados = {(x.dia, x.area): x for x in db.scalars(select(RDFDia).where(RDFDia.dia >= ini, RDFDia.dia <= fim))}
-    pre = linhas_periodo(db, ini, fim)
+    pre = linhas_periodo(db, ini, fim, margem=0)
     out = []
     for d in sorted(pre, reverse=True):
-        ref, ls = pre[d]
+        ref, ls, _ = pre[d]
         vig = revisao_vigente(db, d)
         esp = itens_espelho(db, ref, vig, d) if vig and vig.id != ref.id else {}
         por: dict[str, dict] = defaultdict(lambda: {"nao": 0, "sem_causa": 0, "prog": 0})
@@ -700,11 +700,14 @@ def armacao(db: Session, d: date) -> dict:
     app = {a.codigo: a.armado_em for a in db.scalars(select(Armacao).where(Armacao.codigo.in_(cods)))} if cods else {}
     rd = rdf_dia(db, d, ARM)
     causas = ((rd.ocorrencias or {}).get("causas") or {}) if rd else {}
-    linhas = []
+    linhas, sem_aco = [], []
     for x in itens:
         cod = x.get("codigo") or ""
         p = pecas.get(cod)
         qtd = int(x.get("qtd") or 1)
+        if p and not p.peso_aco_frouxo:   # sem aço frouxo no Plannix (pista, protendida): não passa pela armação
+            sem_aco.append(x.get("peca") or cod)
+            continue
         b = _primeiro(bp.get(cod, {}).get("ARMACAO", [])) if cod else None
         quando, origem, eq = None, "", ""
         if b:
@@ -757,7 +760,8 @@ def armacao(db: Session, d: date) -> dict:
                 bit[str(it["bitola"])] += float(it.get("kg") or 0)
     # armaduras prontas esperando fôrma
     esperando = []
-    q = select(Peca).where(Peca.fabricada.is_(False), Peca.hora_armacao.is_not(None))
+    q = (select(Peca).join(Obra).where(Peca.fabricada.is_(False), Peca.hora_armacao.is_not(None), Obra.ativa.is_(True),
+                                       Peca.hora_armacao >= datetime.combine(d - timedelta(days=60), time(0))))
     for p in db.scalars(q):
         h = p.hora_armacao
         dd = dia_prod(h)
@@ -773,7 +777,7 @@ def armacao(db: Session, d: date) -> dict:
             "equipes": sorted(({"nome": k, **v, "kg": round(v["kg"], 2), "kg_hh": (v["kg"] / v["hh"]) if v["hh"] else None}
                                for k, v in por_eq.items()), key=lambda e: -e["kg"]),
             "bitolas": sorted(({"bitola": k, "kg": round(v, 1)} for k, v in bit.items()), key=lambda b: _ordem_bitola(b["bitola"])),
-            "esperando": esperando[:40], "ocorrencias": dict(rd.ocorrencias or {}) if rd else {},
+            "sem_aco": sem_aco, "esperando": esperando[:40], "ocorrencias": dict(rd.ocorrencias or {}) if rd else {},
             "fechado": bool(rd and rd.fechado_em), "fechado_em": f_dh(local(rd.fechado_em)) if rd and rd.fechado_em else "",
             "fechado_por": rd.fechado_por if rd else "", "causas_lista": CAUSAS_ARM}
 
@@ -870,7 +874,7 @@ def painel(db: Session, seg: date) -> dict:
     for d in dias:
         if d > hoje:
             continue
-        r = producao(db, d, "", pre.get(d, (None, [])) if d in pre else None)
+        r = producao(db, d, "", pre.get(d))
         por_nave: dict[str, list] = defaultdict(list)
         for x in r["linhas"]:
             por_nave[x["nave"]].append(x)

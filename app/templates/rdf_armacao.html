@@ -25,7 +25,7 @@
   <div class="rdf-kpi {{ m.classe(a.kpi.ppc_n) }}"><div class="n">PPC armação (peças)</div><b>{% if a.em_andamento %}{{ a.kpi.n_ok }} de {{ a.kpi.n_tot }}{% else %}{{ m.pct(a.kpi.ppc_n) }}{% endif %}</b>
     <div class="d">{{ a.kpi.n_ok }} de {{ a.kpi.n_tot }} bipadas até o fim do turno</div></div>
   <div class="rdf-kpi"><div class="n">Adiantadas</div><b>{{ a.adiantadas|length }}</b><div class="d">bipadas hoje fora da lista: somam kg, não PPC</div></div>
-  <div class="rdf-kpi"><div class="n">Armado esperando fôrma</div><b>{{ m.num(a.kpi.kg_esperando, 0) }} kg</b><div class="d">{{ a.kpi.n_esperando }} peças armadas e ainda sem concretagem</div></div>
+  <div class="rdf-kpi"><div class="n">Armado esperando fôrma</div><b>{{ m.num(a.kpi.kg_esperando, 0) }} kg</b><div class="d">{{ a.kpi.n_esperando }} peças armadas nos últimos 60 dias, sem concretagem</div></div>
 </section>
 
 <section class="rdf-caixa" aria-label="Controle de bip">
@@ -45,6 +45,7 @@
     {% else %}<tr><td colspan="7" style="color:var(--suave);padding:16px">Sem lista de armação para concretar em {{ a.alvo }}.</td></tr>{% endfor %}
     </tbody>
   </table></div>
+  {% if a.sem_aco %}<div class="corpo nota" style="margin:0">{{ a.sem_aco|length }} peça{{ 's' if a.sem_aco|length > 1 }} da lista sem aço frouxo no Plannix (pista e protendidas) fora do controle: {{ a.sem_aco|unique|join(', ') }}.</div>{% endif %}
 </section>
 
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px">
@@ -73,7 +74,7 @@
 {% endif %}
 
 <section class="rdf-caixa" aria-label="Esperando fôrma">
-  <header><h2>Armaduras prontas esperando fôrma</h2><span class="meta">armadas e ainda sem concretagem: armação adiantada demais ou fôrma travando</span></header>
+  <header><h2>Armaduras prontas esperando fôrma</h2><span class="meta">obras ativas, armadas nos últimos 60 dias e ainda sem concretagem: armação adiantada demais ou fôrma travando</span></header>
   <div class="rdf-rol" style="max-height:340px;overflow:auto"><table class="rdf-t"><thead><tr><th>Peça</th><th class="n">kg</th><th>Armada em</th><th class="n">Dias esperando</th></tr></thead>
     <tbody>{% for x in a.esperando %}<tr><td><strong>{{ x.peca }}</strong><span class="cod">{{ x.codigo }}</span></td><td class="n">{{ m.num(x.kg, 2) }}</td><td>{{ x.desde }}</td><td class="n {{ 'st-nao' if x.dias >= 7 else 'st-atr' if x.dias >= 3 else '' }}">{{ x.dias }}</td></tr>
     {% else %}<tr><td colspan="4" style="color:var(--suave)">Nenhuma.</td></tr>{% endfor %}</tbody></table></div>

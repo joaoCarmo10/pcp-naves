@@ -38,9 +38,9 @@
     {% if a.sem_causa %}<b class="st-nao">{{ a.sem_causa }} sem causa</b>{% elif a.nao %}<b class="st-atr">pronto para fechar</b>{% else %}<b class="st-ok">tudo concretado</b>{% endif %}
     <span class="t">{{ a.prog }} programadas · {{ a.nao }} não cumpridas{% if a.ocorr %} · ocorrências lançadas{% endif %}</span>
   </a>
-  {% else %}<p class="nota">Nenhum dia em aberto nas últimas três semanas.</p>{% endfor %}
+  {% else %}<p class="nota">Nenhum dia em aberto nas últimas duas semanas.</p>{% endfor %}
 </section>
-{% if fechados_l %}<details style="margin:-6px 0 14px"><summary class="nota" style="cursor:pointer">Fechados nas últimas três semanas ({{ fechados_l|length }})</summary>
+{% if fechados_l %}<details style="margin:-6px 0 14px"><summary class="nota" style="cursor:pointer">Fechados nas últimas duas semanas ({{ fechados_l|length }})</summary>
   <div class="fx-dias" style="margin-top:8px">{% for a in fechados_l %}<a class="fx-dia {{ 'on' if a.dia == r.dia and a.nave == nave }}" href="/rdf/fechamento?dia={{ a.dia }}&nave={{ a.nave }}">
     <span class="t">{{ NOMES_AREA[a.nave] }} · {{ a.dia_txt }}</span><b class="st-ok">fechado {{ a.fechado_em }}</b>
     <span class="t">{{ a.fechado_por }}{% if a.envio.ok %} · e-mail enviado{% elif a.envio.pedido %} · e-mail na fila{% endif %}</span></a>{% endfor %}</div></details>{% endif %}
