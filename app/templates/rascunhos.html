@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block titulo %}Rascunhos do planejamento | PCP Naves{% endblock %}
+{% block corpo %}
+<style>
+  .rc{max-width:1300px}
+  .rc-caixa{background:#fff;border:1px solid var(--linha);border-radius:10px;margin:0 0 14px;overflow:hidden}
+  .rc-caixa>header{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:baseline;padding:10px 14px;border-bottom:1px solid var(--linha)}
+  .rc-caixa>header h2{margin:0;font-size:15px}
+  .rc-caixa .corpo{padding:10px 14px}
+  .rc-novo{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+  .rc-novo form{border:1px solid var(--linha);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+  .rc-novo form b{font-size:14px}.rc-novo form p{margin:0;font-size:12px;color:var(--suave)}
+  .rc-novo .lin{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+  .rc-novo label{font-size:12px;color:var(--suave);display:flex;flex-direction:column;gap:2px}
+  .rc-novo input{width:auto;font-size:13px;padding:4px 8px}
+  table.rc-t{width:100%;border-collapse:collapse}
+  table.rc-t th{font-size:11px;font-weight:600;color:var(--suave);text-align:left;padding:7px 10px;border-bottom:1px solid var(--linha);background:#f7f8fa}
+  table.rc-t td{font-size:13px;padding:8px 10px;border-bottom:1px solid #eef0f3;vertical-align:middle}
+  table.rc-t td small{display:block;font-size:11px;color:var(--suave)}
+  .rc-acoes{display:flex;gap:6px;flex-wrap:wrap}
+  .rc-acoes form{margin:0}
+  .tag{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;background:#eef3f9;color:#1f3a5f}
+  .tag.ok{background:#e6f4ea;color:#2e7d32}
+  .fer{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .fer span{display:inline-flex;gap:6px;align-items:center;font-size:13px;border:1px solid var(--linha);border-left:4px solid #c62828;border-radius:8px;padding:4px 8px;background:#fff}
+  .fer form{margin:0;display:inline}
+  .fer button.x{border:0;background:none;color:var(--suave);padding:0 2px;cursor:pointer}
+</style>
+<div class="rc">
+<div class="filtros" style="align-items:flex-end;margin-bottom:10px">
+  <div style="flex:1;min-width:280px"><h1 style="margin:0">Rascunhos do planejamento</h1>
+    <p class="sub" style="margin:0">Teste e ajuste aqui. O que você aprovar vira o plano oficial do período e completa o calendário do Planejar.</p></div>
+  <a class="botao-sec" href="/planejar">Ver o plano oficial</a>
+</div>
+{% if msg %}<p class="aviso ok">{{ msg }}</p>{% endif %}
+{% if erro %}<p class="aviso erro">{{ erro }}</p>{% endif %}
+<p class="meta" style="margin:0 0 10px">Oficial hoje: <b>{{ oficial.nome if oficial else 'nenhum' }}</b>{% if oficial %} ({{ oficial.criada_em|hl }}){% endif %}.</p>
+
+<section class="rc-caixa" aria-label="Dias sem produção">
+  <header><h2>Dias sem produção</h2><span class="meta">feriado, ponte ou parada geral: nenhuma fôrma produz; o rascunho empurra o programado para o próximo dia com produção</span></header>
+  <div class="corpo fer">
+    {% for d, mot in feriados %}<span>{{ ['seg','ter','qua','qui','sex','sáb','dom'][d.weekday()] }} {{ d.strftime('%d/%m') }} · {{ mot }}
+      {% if pode %}<form method="post" action="/planejar/feriados"><input type="hidden" name="dia" value="{{ d.isoformat() }}"><input type="hidden" name="acao" value="tirar">
+        <button class="x" type="submit" aria-label="Tirar {{ d.strftime('%d/%m') }} dos dias sem produção">×</button></form>{% endif %}</span>
+    {% else %}<span style="border-left-color:var(--linha);color:var(--suave)">nenhum cadastrado</span>{% endfor %}
+    {% if pode %}<form method="post" action="/planejar/feriados" class="fer" style="display:flex;gap:6px;margin-left:8px">
+      <input type="date" name="dia" required aria-label="Dia sem produção" min="{{ hoje.isoformat() }}" style="width:auto">
+      <input name="motivo" placeholder="motivo, ex.: feriado na Bahia" aria-label="Motivo" style="width:220px">
+      <button type="submit" class="sec">Incluir</button></form>{% endif %}
+  </div>
+</section>
+
+{% if pode %}
+<section class="rc-caixa" aria-label="Novo rascunho">
+  <header><h2>Novo rascunho</h2></header>
+  <div class="corpo rc-novo">
+    <form method="post" action="/planejar/rascunhos/gerar" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Calculando…'">
+      <b>Gerar pela regra</b>
+      <p>Semana em andamento fica como está. Atrasadas na frente, na fôrma em que estavam, a mais antiga primeiro; o programado é empurrado na mesma sequência (feriado e sábado sem produção pulam); peças novas completam a capacidade pelas premissas.</p>
+      <div class="lin"><label>De<input type="date" name="de" value="{{ seg.isoformat() }}" min="{{ (hoje + timedelta(days=1)).isoformat() }}" required></label>
+        <label>Até<input type="date" name="ate" value="{{ sab.isoformat() }}" required></label>
+        <button type="submit">Gerar</button></div>
+      <p><a href="#" onclick="const f=this.closest('form');f.ate.value='{{ fim15.isoformat() }}';return false">usar 15 dias (até {{ fim15.strftime('%d/%m') }})</a></p>
+    </form>
+    <form method="post" action="/planejar/rascunhos/copiar">
+      <b>Copiar o oficial</b>
+      <p>Para ajustar à mão no quadro: começa igual ao oficial.</p>
+      <div class="lin"><label>De<input type="date" name="de" value="{{ seg.isoformat() }}"></label>
+        <label>Até<input type="date" name="ate" value="{{ fim15.isoformat() }}"></label>
+        <button type="submit" class="sec">Copiar e abrir</button></div>
+    </form>
+    <form method="get" action="/planejar/proxima">
+      <b>Quadro virtual da próxima semana</b>
+      <p>O quadro que já existia (atrasadas na frente, sem peça nova). Lá tem o botão “Levar para os rascunhos”.</p>
+      <div class="lin"><button type="submit" class="sec">Abrir</button></div>
+    </form>
+  </div>
+</section>
+{% endif %}
+
+<section class="rc-caixa" aria-label="Rascunhos">
+  <header><h2>Rascunhos</h2><span class="meta">abra no quadro para editar; compare com o oficial e aprove o período</span></header>
+  <div style="overflow-x:auto"><table class="rc-t">
+    <thead><tr><th>Rascunho</th><th>Período</th><th>Peças no período</th><th>Origem</th><th>Situação</th><th></th></tr></thead>
+    <tbody>
+    {% for x in lista %}{% set r = x.r %}
+      <tr><td><a href="/planejar/rascunhos/{{ r.id }}"><b>{{ r.nome }}</b></a><small>criado {{ r.criada_em|hl }}{% if x.quem %} por {{ x.quem }}{% endif %}</small></td>
+        <td>{{ x.de.strftime('%d/%m') }} a {{ x.ate.strftime('%d/%m') }}</td>
+        <td>{{ x.n }} pç · {{ x.vol|num(1) }} m³<small>{% for nv, n in x.naves.items() %}{{ nv }} {{ n }}{{ ' · ' if not loop.last }}{% endfor %}</small></td>
+        <td>{{ {'gerado': 'gerado pela regra', 'copia': 'cópia do oficial', 'duplicado': 'duplicado'}.get(x.origem, x.origem) }}{% if x.base_nome %}<small>base: {{ x.base_nome[:50] }}</small>{% endif %}
+          {% if x.atrasadas is not none and x.origem == 'gerado' %}<small>{{ x.atrasadas }} atrasadas repostas{% if x.sobra %} · {{ x.sobra }} não couberam{% endif %}</small>{% endif %}</td>
+        <td>{% if x.aprovado %}<span class="tag ok">aprovado {{ x.aprovado.de[8:10] }}/{{ x.aprovado.de[5:7] }} a {{ x.aprovado.ate[8:10] }}/{{ x.aprovado.ate[5:7] }}</span><small>{{ x.aprovado.quando }}</small>{% else %}<span class="tag">em teste</span>{% endif %}</td>
+        <td><div class="rc-acoes">
+          <a class="botao-sec" href="/planejar?rev={{ r.id }}&de={{ x.de.isoformat() }}&ate={{ x.ate.isoformat() }}">Editar no quadro</a>
+          <a class="botao" href="/planejar/rascunhos/{{ r.id }}">Comparar e aprovar</a>
+          {% if pode %}<form method="post" action="/planejar/rascunhos/{{ r.id }}/duplicar"><button class="sec" type="submit">Duplicar</button></form>
+          <form method="post" action="/planejar/rascunhos/{{ r.id }}/excluir" onsubmit="return confirm('Excluir o rascunho {{ r.nome|replace("'", "") }}?')"><button class="sec" type="submit">Excluir</button></form>{% endif %}
+        </div></td></tr>
+    {% else %}<tr><td colspan="6" style="color:var(--suave);padding:16px">Nenhum rascunho. Gere um pela regra ou copie o oficial.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+{% if aprovacoes %}
+<section class="rc-caixa" aria-label="Aprovações">
+  <header><h2>Aprovações</h2><span class="meta">cada aprovação gera uma versão nova do oficial; a anterior fica guardada</span></header>
+  <div style="overflow-x:auto"><table class="rc-t">
+    <thead><tr><th>Quando</th><th>Período</th><th>Quem</th><th>Rascunho</th><th>Mudanças</th></tr></thead>
+    <tbody>{% for v in aprovacoes %}{% set a = v.relatorio.aprovacao %}<tr><td>{{ a.quando }}</td><td>{{ a.de[8:10] }}/{{ a.de[5:7] }} a {{ a.ate[8:10] }}/{{ a.ate[5:7] }}</td><td>{{ a.quem }}</td>
+      <td>{{ a.rascunho[:60] }}</td><td>{{ a.pecas }} peças · {{ a.entram }} entraram · {{ a.saem }} saíram · {{ a.mudam }} mudaram</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+</div>
+{% endblock %}

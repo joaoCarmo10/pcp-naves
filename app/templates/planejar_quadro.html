@@ -3,13 +3,13 @@
 {% block corpo %}
 {% set SEM = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"] %}
 <div class="filtros" style="align-items:flex-end">
-  <div style="flex:1;min-width:260px"><h1 style="margin:0">Planejar</h1>
-    <p class="sub" style="margin:0">Arraste as peças da lista para a fôrma no dia. Arraste uma peça já programada para mudar de fôrma ou de dia; × tira do dia.</p></div>
+  <div style="flex:1;min-width:260px"><h1 style="margin:0">Planejar{% if r and not r.rascunho %} · plano oficial{% elif r %} · rascunho{% endif %}</h1>
+    <p class="sub" style="margin:0">{% if r and not r.rascunho %}O que está aprovado e vale para a fábrica. Para mudar, ajuste num rascunho e aprove o período.{% else %}Arraste as peças da lista para a fôrma no dia. Arraste uma peça já programada para mudar de fôrma ou de dia; × tira do dia.{% endif %}</p></div>
   {% if r %}
   <form method="get" class="filtros" style="margin:0">
     <label for="de">De<input type="date" id="de" name="de" value="{{ de.isoformat() }}"></label>
     <label for="ate">Até<input type="date" id="ate" name="ate" value="{{ ate.isoformat() }}"></label>
-    <label for="rev">Revisão em edição<select id="rev" name="rev" onchange="this.form.submit()">
+    <label for="rev">{{ 'Plano' if not r.rascunho else 'Rascunho em edição' }}<select id="rev" name="rev" onchange="this.form.submit()">
       {% for x in revs %}<option value="{{ x.id }}" {{ 'selected' if x.id == r.id }}>{{ '[RASCUNHO] ' if x.rascunho }}{{ x.nome }} ({{ x.criada_em|hl }})</option>{% endfor %}</select></label>
     <button type="submit" class="sec">Ver período</button>
     <a class="botao-sec" href="/planejar?rev={{ r.id }}&de={{ (de - timedelta(days=7)).isoformat() }}&ate={{ (ate - timedelta(days=7)).isoformat() }}" title="Semana anterior">‹</a>
@@ -31,14 +31,18 @@
     <a class="botao-sec" href="/planejar/premissas">Premissas</a>{% endif %}
     <form method="post" action="/planejar/revisao" style="margin:0;display:flex;gap:6px">
       <input type="hidden" name="rev" value="{{ r.id if r else '' }}"><input type="hidden" name="dia" value="{{ de.isoformat() }}">
-      {% if r %}<button type="submit" name="modo" value="copia" class="sec" title="Revisão nova com tudo desta">Nova revisão (cópia)</button>{% endif %}
-      <button type="submit" name="modo" value="vazia" class="sec">Nova revisão vazia</button></form>
+      {% if r and r.rascunho %}<button type="submit" name="modo" value="copia" class="sec" title="Outro rascunho com tudo deste">Duplicar rascunho</button>{% endif %}</form>
+    <a class="botao-sec livre" href="/planejar/rascunhos">Rascunhos{% if n_rasc %} ({{ n_rasc }}){% endif %}</a>
   </span>
 </div>
 {% if not r %}
 <div class="vazio">Não há revisão de programação. Crie uma revisão vazia ou importe a planilha em <a href="/importar">Importar dados</a>.</div>
 {% else %}
-{% if r.rascunho %}<p class="aviso">Rascunho de replanejamento, ainda não publicado. <a href="/planejar/replanejamento/{{ r.id }}">Ver resumo, baixar planilha ou publicar</a>.</p>{% endif %}
+{% if msg %}<p class="aviso ok">{{ msg }}</p>{% endif %}
+{% if r.rascunho %}<p class="aviso">Rascunho: só vale depois de aprovado. <a href="/planejar/rascunhos/{{ r.id }}?de={{ de.isoformat() }}&ate={{ ate.isoformat() }}">Comparar com o oficial e aprovar</a>.</p>
+{% else %}<div class="aviso livre" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">Plano oficial: não se edita aqui.
+  <button type="button" class="livre" id="b-ajustar" data-de="{{ de.isoformat() }}" data-ate="{{ ate.isoformat() }}">Ajustar este período num rascunho</button>
+  <a class="livre" href="/planejar/rascunhos">Gerar rascunho da próxima semana</a></div>{% endif %}
 <details class="nao-imprime" style="margin:4px 0"><summary class="meta">Replanejar automático (gera rascunho)</summary>
 <form method="post" action="/planejar/replanejar" class="filtros caixa-replan">
   <input type="hidden" name="rev" value="{{ r.id }}">
@@ -90,7 +94,7 @@
   <div class="pq-grade">
     <table class="pq-t">
       <thead><tr><th class="pq-f">Fôrma</th>
-        {% for d in dias %}{% set folga = d.weekday() == 5 and d not in sab_ok %}<th class="{{ 'hoje' if d == hoje }}{{ ' sab' if d.weekday() == 5 }}{{ ' folga' if folga }}"><span>{{ SEM[d.weekday()] }}</span>{{ d.strftime('%d/%m') }}<small>{{ q.tot.get(d, 0) }} pç · {{ q.vol.get(d, 0)|num(1) }} m³</small>{% if d.weekday() == 5 %}<button type="button" class="pq-sab nao-imprime" data-dia="{{ d.isoformat() }}" data-trabalha="{{ 0 if folga else 1 }}" title="{{ 'Sábado sem produção: o autopreenchimento não usa. Clique para marcar como trabalhado.' if folga else 'Sábado trabalhado. Clique para tirar.' }}">{{ 'sem expediente' if folga else 'trabalha ✓' }}</button>{% endif %}</th>{% endfor %}</tr>
+        {% for d in dias %}{% set folga = (d.weekday() == 5 and d not in sab_ok) or d in feriados %}<th class="{{ 'hoje' if d == hoje }}{{ ' sab' if d.weekday() == 5 }}{{ ' folga' if folga }}"><span>{{ SEM[d.weekday()] }}</span>{{ d.strftime('%d/%m') }}<small>{{ q.tot.get(d, 0) }} pç · {{ q.vol.get(d, 0)|num(1) }} m³</small>{% if d in feriados %}<small style="color:#b3261e;font-weight:600">{{ feriados[d] or 'feriado' }}</small>{% endif %}{% if d.weekday() == 5 %}<button type="button" class="pq-sab nao-imprime" data-dia="{{ d.isoformat() }}" data-trabalha="{{ 0 if folga else 1 }}" title="{{ 'Sábado sem produção: o autopreenchimento não usa. Clique para marcar como trabalhado.' if folga else 'Sábado trabalhado. Clique para tirar.' }}">{{ 'sem expediente' if folga else 'trabalha ✓' }}</button>{% endif %}</th>{% endfor %}</tr>
       {% if ac and ac.dia %}{% set mx = (ac.dia|last).ac or 1 %}<tr class="pq-acum"><th class="pq-f" title="Soma dia a dia: realizado nos dias que passaram, programado a fazer de hoje em diante">Σ acumulado m³</th>
         {% for x in ac.dia %}<th class="{{ 'real' if x.real }}" title="{{ x.d.strftime('%d/%m') }}: {{ x.v|num(1) }} m³ no dia ({{ 'realizado' if x.real else 'programado a fazer' }}) · {{ x.ac|num(1) }} m³ somados"><div class="pq-acd"><i style="height:{{ 100 * x.ac / mx }}%"></i></div>{{ x.ac|num(0) }}</th>{% endfor %}</tr>{% endif %}</thead>
       {% for n in q.naves %}{% if n.linhas %}
@@ -124,6 +128,19 @@
 <div id="pq-msg" class="pq-msg" role="status" aria-live="polite" hidden></div>
 
 {% include "_desenho_lb.html" %}
+{% if r and not r.rascunho %}<script>
+  // plano oficial: só leitura (o servidor também recusa); muda por rascunho aprovado
+  document.body.classList.add("somente-leitura");
+  document.querySelectorAll(".lf-filtros, .pq-lcab").forEach(x => x.classList.add("livre"));
+  document.addEventListener("dragstart", e => { e.preventDefault(); e.stopImmediatePropagation(); }, true);
+  document.getElementById("b-ajustar")?.addEventListener("click", async ev => {
+    const b = ev.currentTarget; b.disabled = true; b.textContent = "Criando o rascunho…";
+    const fd = new FormData(); fd.append("de", b.dataset.de); fd.append("ate", b.dataset.ate);
+    const r = await fetch("/planejar/rascunhos/copiar", {method: "POST", body: fd, headers: {"Accept": "application/json"}});
+    const j = await r.json().catch(() => ({}));
+    if (j.url) location.href = j.url; else { b.disabled = false; b.textContent = "Não consegui criar o rascunho"; }
+  });
+</script>{% endif %}
 <script>
 const REV = {{ r.id }};
 const FALT = {{ falt|tojson }};
@@ -252,7 +269,7 @@ const FALT = {{ falt|tojson }};
   };
   confere(); setInterval(confere, 60000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) confere(); });
-  const FOLGA = [{% for d in dias if d.weekday() == 5 and d not in sab_ok %}"{{ d.isoformat() }}",{% endfor %}];
+  const FOLGA = [{% for d in dias if (d.weekday() == 5 and d not in sab_ok) or d in feriados %}"{{ d.isoformat() }}",{% endfor %}];
   document.querySelectorAll(".pq-c").forEach(c => { if (FOLGA.includes(c.dataset.dia)) c.classList.add("folga"); });
   document.querySelectorAll(".pq-sab").forEach(b => b.addEventListener("click", async () => {
     const trab = b.dataset.trabalha !== "1";

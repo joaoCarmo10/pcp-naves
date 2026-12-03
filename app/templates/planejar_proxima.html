@@ -13,7 +13,7 @@
   <div class="px-bt">
     <a class="botao-sec" href="/planejar/proxima/excel">Baixar Excel</a>
     <a class="botao-sec" href="/planejar/materiais?base=virtual">Materiais da semana</a>
-    {% if pode %}<form method="post" action="/planejar/proxima/usar" onsubmit="return confirm('Substituir o plano principal de {{ v.inicio.strftime('%d/%m') }} a {{ v.fim.strftime('%d/%m') }} por este quadro?')"><button>Usar este quadro no plano</button></form>{% endif %}
+    {% if pode %}<form method="post" action="/planejar/proxima/usar"><button title="Cria um rascunho com este quadro; ele só vale depois de aprovado em Rascunhos">Levar para os rascunhos</button></form>{% endif %}
   </div>
 </div>
 <div class="px-tags">

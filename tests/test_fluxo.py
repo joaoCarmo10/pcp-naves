@@ -38,6 +38,18 @@ def cliente(tmp_path, monkeypatch):
     return c
 
 
+def oficial_vazio(cliente, dia):
+    """Revisão vazia que já vale como plano oficial (o botão do Planejar agora cria rascunho)."""
+    from sqlalchemy import select
+    from app.db import SessionLocal
+    from app.models import RevisaoProg
+    cliente.post("/planejar/revisao", data={"modo": "vazia", "dia": dia})
+    db = SessionLocal()
+    r = db.scalars(select(RevisaoProg)).all()[-1]
+    r.rascunho = False
+    db.commit()
+
+
 def planta_pdf(caminho):
     doc = pymupdf.open()
     pg = doc.new_page(width=842, height=595)
@@ -846,9 +858,11 @@ def test_replanejamento_automatico(cliente):
     assert wbx.sheetnames == ["RESUMO", "N1 + N3", "N2", "GANTT FÔRMAS", "REMANEJAMENTO", "PENDÊNCIAS", "FÔRMAS", "PREMISSAS"]
     imp = pg.importar_programacao(db, x.content, "replanejada.xlsx")          # a planilha volta para o app
     assert imp.resumo["linhas"] == sum(1 for i in nova.itens if i.data >= date(2026, 11, 24))
-    cliente.post(f"/planejar/replanejamento/{rid}/publicar")
+    r = cliente.post(f"/planejar/replanejamento/{rid}/publicar", follow_redirects=False)   # publicar = aprovar em Rascunhos
+    assert r.headers["location"] == f"/planejar/rascunhos/{rid}"
     db.expire_all()
-    assert pg.revisao_atual(db).id == rid
+    assert pg.revisao_atual(db).id != rid and db.get(RevisaoProg, rid).rascunho
+    assert "Aprovar o período" in cliente.get(f"/planejar/rascunhos/{rid}").text
 
 
 def test_replanejamento_premissas(cliente):
@@ -1635,7 +1649,7 @@ def test_proxima_semana_virtual_e_email(cliente, monkeypatch):
     monkeypatch.setattr(pl, "hoje_bahia", lambda: hoje)
     cliente.post("/importar", files={"arquivo": ("obra.xls", COMPLETA)})
     cliente.post("/obras/escolher", data={"obra": [str(o.id) for o in SessionLocal().query(Obra)]})
-    cliente.post("/planejar/revisao", data={"modo": "vazia", "dia": hoje.isoformat()})
+    oficial_vazio(cliente, hoje.isoformat())
     db = SessionLocal()
     base = db.scalars(select(RevisaoProg)).all()[-1]
     f = Forma(codigo="N1-T", nave="N1", nome="FT 40x40", tipo="linear", comprimento=30, capacidade=1, secao="40x40", situacao="ativa")
@@ -1661,7 +1675,7 @@ def test_proxima_semana_virtual_e_email(cliente, monkeypatch):
     assert v.relatorio["atrasadas"] == 1 and v.relatorio["empurradas"] == 1
     assert db.scalar(select(ItemProg).where(ItemProg.revisao_id == base.id, ItemProg.codigo == cods[0])).data == seg_a - timedelta(days=3)
     h = cliente.get("/planejar/proxima").text
-    assert "Próxima semana" in h and "1 atrasada(s)" in h and "Usar este quadro" in h
+    assert "Próxima semana" in h and "1 atrasada(s)" in h and "Levar para os rascunhos" in h
     assert "VIRTUAL" not in cliente.get("/planejar").text.split("Próxima semana")[0][-2000:] or True
     # e-mail
     db.add(Config(chave="sync_token", valor=hashlib.sha256(b"tk").hexdigest()))
@@ -1683,10 +1697,13 @@ def test_proxima_semana_virtual_e_email(cliente, monkeypatch):
     sm.gravar_config(db, c)
     assert sm.pendente(db, datetime(2026, 12, 6, 9, 0)) is None    # já foi nesta semana
     assert cliente.get("/api/email/pendente").status_code == 401
-    # usar o quadro: a próxima semana do plano principal passa a ser a do quadro
-    assert sm.usar(db) >= 3
+    # levar o quadro para os rascunhos: vira rascunho (cópia do oficial com a próxima semana do quadro); o oficial não muda
+    r = cliente.post("/planejar/proxima/usar", follow_redirects=False)
+    rid = int(r.headers["location"].rsplit("/", 1)[1])
     db.expire_all()
-    assert db.scalar(select(ItemProg).where(ItemProg.revisao_id == base.id, ItemProg.codigo == cods[0], ItemProg.data == seg_p))
+    ras = db.get(RevisaoProg, rid)
+    assert ras.rascunho and db.scalar(select(ItemProg).where(ItemProg.revisao_id == rid, ItemProg.codigo == cods[0], ItemProg.data == seg_p))
+    assert not db.scalar(select(ItemProg).where(ItemProg.revisao_id == base.id, ItemProg.codigo == cods[0], ItemProg.data == seg_p))
     db.close()
 
 
@@ -1702,7 +1719,7 @@ def test_materiais_do_periodo(cliente):
     from app.models import ComplementoPeca, FichaFab, ItemProg, Obra, Peca, RevisaoProg
     cliente.post("/importar", files={"arquivo": ("obra.xls", COMPLETA)})
     cliente.post("/obras/escolher", data={"obra": [str(o.id) for o in SessionLocal().query(Obra)]})
-    cliente.post("/planejar/revisao", data={"modo": "vazia", "dia": pl.hoje_bahia().isoformat()})
+    oficial_vazio(cliente, pl.hoje_bahia().isoformat())
     db = SessionLocal()
     rev = db.scalars(select(RevisaoProg)).all()[-1]
     ps = list(db.scalars(select(Peca).where(Peca.fabricada.is_(False))))[:2]
@@ -1945,7 +1962,7 @@ def test_acessorios_estoque_e_baixa(cliente):
     cliente.post("/importar", files={"arquivo": ("obra.xls", COMPLETA)})
     cliente.post("/obras/escolher", data={"obra": [str(o.id) for o in SessionLocal().query(Obra)]})
     hoje = pl.hoje_bahia()
-    cliente.post("/planejar/revisao", data={"modo": "vazia", "dia": hoje.isoformat()})
+    oficial_vazio(cliente, hoje.isoformat())
     db = SessionLocal()
     rev = db.scalars(select(RevisaoProg)).all()[-1]
     ps = list(db.scalars(select(Peca).where(Peca.fabricada.is_(False)).order_by(Peca.codigo)))
@@ -2059,7 +2076,7 @@ def test_card_planejar_desenho_e_complementos(cliente):
         clip = mn.recorte_geo(dd[0])
     assert 400 < clip.y0 < 460 < 560 < clip.y1 and clip.x1 < 700     # maior grupo de traços: o corte longitudinal (500 x 100)
     assert cliente.get("/miniatura/c/99999.webp").status_code == 404
-    cliente.post("/planejar/revisao", data={"modo": "vazia", "dia": pl.hoje_bahia().isoformat()})
+    oficial_vazio(cliente, pl.hoje_bahia().isoformat())
     h = cliente.get("/planejar").text
     assert 'id="f-mini"' in h and "lb-visor" in h and f'"mini": "c/{c.id}"' in h
     assert mn.limpar({rel}) == 0 and len(list(mn.DIR.iterdir())) == 3
@@ -2237,3 +2254,73 @@ def test_rdf_producao_fechamento_e_email(cliente):
     # reabrir
     assert cliente.post("/rdf/reabrir", json={"dia": "2026-11-25", "area": "N3"}).json()["ok"]
     assert SessionLocal().scalar(select(RDFDia).where(RDFDia.area == "N3")).retrato is None
+
+
+def test_rascunhos_feriado_e_aprovacao(cliente, monkeypatch):
+    """Planejar por aprovação: oficial não se edita; rascunho gerado congela a semana em andamento, põe a atrasada na
+    frente e empurra o programado do feriado; aprovar o período completa o oficial e guarda a versão anterior."""
+    from datetime import date
+    from sqlalchemy import select
+    from app import planejar as pl
+    from app import programacao as pg
+    from app.db import SessionLocal
+    from app.models import ItemProg, Obra, RevisaoProg
+    monkeypatch.setattr(pl, "hoje_bahia", lambda: date(2026, 12, 3))          # quinta
+    cliente.post("/importar", files={"arquivo": ("obra.xls", COMPLETA)})
+    db = SessionLocal()
+    for o in db.scalars(select(Obra)):
+        o.ativa = True
+    of = RevisaoProg(nome="Oficial", inicio=date(2026, 11, 30), fim=date(2026, 12, 12))
+    of.itens += [ItemProg(data=date(2026, 12, 1), nave="N1", forma="N1 - F4 40x40 (16m)", obra="OBRA-TESTE", peca="P1", codigo="1003",
+                          produto="PILAR", secao="40x40", comprimento=8, qtd=1),
+                 ItemProg(data=date(2026, 12, 4), nave="N1", forma="N1 - F5 40x40 (21m)", obra="OBRA-TESTE", peca="P2", codigo="1004",
+                          produto="PILAR", secao="40x40", comprimento=8, qtd=1),
+                 ItemProg(data=date(2026, 12, 7), nave="N3", forma="N3 - F1 20x60 (18m)", obra="OBRA-TESTE", peca="VR1", codigo="1002",
+                          produto="VIGA", secao="20x60", comprimento=5, qtd=1)]
+    db.add(of)
+    db.commit()
+    of_id = of.id
+    # dias sem produção
+    for d in ("2026-12-07", "2026-12-08"):
+        cliente.post("/planejar/feriados", data={"dia": d, "motivo": "Feriado na Bahia"})
+    assert set(pl.feriados(SessionLocal())) == {date(2026, 12, 7), date(2026, 12, 8)}
+    h = cliente.get("/planejar/rascunhos").text
+    assert "Feriado na Bahia" in h and "Gerar pela regra" in h
+    # o oficial não se edita
+    j = cliente.post("/planejar/remover", json={"ids": [i.id for i in SessionLocal().get(RevisaoProg, of_id).itens][:1]}).json()
+    assert not j["ok"] and "não se edita" in j["erro"]
+    hq = cliente.get(f"/planejar?rev={of_id}&de=2026-12-07&ate=2026-12-12").text
+    assert "plano oficial" in hq and "Ajustar este período num rascunho" in hq and "Feriado na Bahia" in hq
+    # gera o rascunho da próxima semana
+    assert "começa depois de hoje" in cliente.post("/planejar/rascunhos/gerar", data={"de": "2026-12-03", "ate": "2026-12-12"}).text
+    r = cliente.post("/planejar/rascunhos/gerar", data={"de": "2026-12-07", "ate": "2026-12-12"}, follow_redirects=False)
+    rid = int(r.headers["location"].rsplit("/", 1)[1])
+    db = SessionLocal()
+    ras = db.get(RevisaoProg, rid)
+    assert ras.rascunho and pg.revisao_atual(db).id == of_id
+    its = {}
+    for i in ras.itens:
+        its.setdefault(i.codigo, []).append(i)
+    assert [i.data for i in its["1004"]] == [date(2026, 12, 4)]                       # semana em andamento congelada
+    p1 = [i for i in its["1003"] if i.data >= date(2026, 12, 7)]
+    assert p1 and p1[0].data >= date(2026, 12, 9) and "Atrasada" in p1[0].obs          # atrasada vai para a frente, depois do feriado
+    vr = [i for i in its["1002"] if i.data >= date(2026, 12, 7)]
+    assert vr and vr[0].data >= date(2026, 12, 9)                                    # empurrada do feriado
+    assert not [i for i in ras.itens if i.data in (date(2026, 12, 7), date(2026, 12, 8))]
+    # rascunho é editável; comparação
+    j = cliente.post("/planejar/desfazer-auto", json={"rev": rid}).json()
+    assert j["ok"]
+    hr = cliente.get(f"/planejar/rascunhos/{rid}").text
+    assert "Aprovar o período" in hr and "Entram" in hr
+    # aprovar: não aprova dia que já começou; aprova a semana seguinte
+    assert "começa depois de hoje" in cliente.post(f"/planejar/rascunhos/{rid}/aprovar", data={"de": "2026-12-03", "ate": "2026-12-12"}).text
+    r = cliente.post(f"/planejar/rascunhos/{rid}/aprovar", data={"de": "2026-12-07", "ate": "2026-12-12"}, follow_redirects=False)
+    assert r.status_code == 303 and "Aprovado" in r.headers["location"] or "msg=" in r.headers["location"]
+    db = SessionLocal()
+    novo = pg.revisao_atual(db)
+    assert novo.id not in (of_id, rid) and not novo.rascunho and novo.relatorio["aprovacao"]["quem"]
+    datas = {(i.codigo, i.data) for i in novo.itens}
+    assert ("1003", date(2026, 12, 1)) in datas and ("1004", date(2026, 12, 4)) in datas    # passado e semana atual ficam
+    assert ("1002", date(2026, 12, 7)) not in datas and ("1002", vr[0].data) in datas      # período vem do rascunho
+    assert db.get(RevisaoProg, of_id) is not None                                          # versão anterior guardada
+    assert "Aprovações" in cliente.get("/planejar/rascunhos").text

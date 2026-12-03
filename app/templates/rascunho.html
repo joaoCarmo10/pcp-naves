@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block titulo %}{{ r.nome }} | PCP Naves{% endblock %}
+{% block corpo %}
+<style>
+  .rc{max-width:1300px}
+  .rc-caixa{background:#fff;border:1px solid var(--linha);border-radius:10px;margin:0 0 14px;overflow:hidden}
+  .rc-caixa>header{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:baseline;padding:10px 14px;border-bottom:1px solid var(--linha)}
+  .rc-caixa>header h2{margin:0;font-size:15px}
+  .rc-caixa .corpo{padding:10px 14px}
+  .rc-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:0 0 14px}
+  .rc-kpi{background:#fff;border:1px solid var(--linha);border-radius:10px;padding:10px 14px}
+  .rc-kpi .n{font-size:12px;color:var(--suave)}.rc-kpi b{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+  .rc-kpi .d{font-size:12px;color:var(--suave)}
+  table.rc-t{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  table.rc-t th{font-size:11px;font-weight:600;color:var(--suave);text-align:left;padding:7px 10px;border-bottom:1px solid var(--linha);background:#f7f8fa;position:sticky;top:0}
+  table.rc-t td{font-size:13px;padding:6px 10px;border-bottom:1px solid #eef0f3}
+  table.rc-t td.n,table.rc-t th.n{text-align:right}
+  table.rc-t td small{display:block;font-size:11px;color:var(--suave)}
+  .rc-ap{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+  .rc-ap label{font-size:12px;color:var(--suave);display:flex;flex-direction:column;gap:2px}
+  .rc-ap input{width:auto}
+  .rc-rol{max-height:360px;overflow:auto}
+</style>
+<div class="rc">
+<div class="filtros" style="align-items:flex-end;margin-bottom:8px">
+  <div style="flex:1;min-width:280px"><h1 style="margin:0">{{ r.nome }}</h1>
+    <p class="sub" style="margin:0">{{ {'gerado': 'Gerado pela regra', 'copia': 'Cópia do oficial', 'duplicado': 'Duplicado'}.get(ra.origem, 'Rascunho') }}{% if ra.base_nome %} sobre “{{ ra.base_nome }}”{% endif %} · criado {{ r.criada_em|hl }}{% if ra.quem %} por {{ ra.quem }}{% endif %}</p></div>
+  <a class="botao-sec" href="/planejar/rascunhos">‹ Rascunhos</a>
+  <a class="botao" href="/planejar?rev={{ r.id }}&de={{ de.isoformat() }}&ate={{ ate.isoformat() }}">Editar no quadro</a>
+</div>
+{% if msg %}<p class="aviso ok">{{ msg }}</p>{% endif %}
+{% if erro %}<p class="aviso erro">{{ erro }}</p>{% endif %}
+{% if rel.aprovado %}<p class="aviso ok">Aprovado em {{ rel.aprovado.quando }} por {{ rel.aprovado.quem }} para {{ rel.aprovado.de[8:10] }}/{{ rel.aprovado.de[5:7] }} a {{ rel.aprovado.ate[8:10] }}/{{ rel.aprovado.ate[5:7] }}. Pode ajustar e aprovar de novo.</p>{% endif %}
+{% if cmp.base_mudou %}<p class="aviso">O oficial mudou depois que este rascunho foi feito (agora é “{{ cmp.oficial }}”). Confira a comparação antes de aprovar.</p>{% endif %}
+
+<section class="rc-kpis" aria-label="Resumo do período">
+  <div class="rc-kpi"><div class="n">No rascunho</div><b>{{ cmp.n_novo }} pç</b><div class="d">{{ de.strftime('%d/%m') }} a {{ ate.strftime('%d/%m') }}</div></div>
+  <div class="rc-kpi"><div class="n">No oficial hoje</div><b>{{ cmp.n_velho }} pç</b><div class="d">mesmo período</div></div>
+  <div class="rc-kpi"><div class="n">Entram</div><b style="color:#2e7d32">{{ cmp.entram|length }}</b><div class="d">não estavam no oficial neste período</div></div>
+  <div class="rc-kpi"><div class="n">Saem</div><b style="color:#b3261e">{{ cmp.saem|length }}</b><div class="d">{{ cmp.sem_lugar }} ficam sem data no plano</div></div>
+  <div class="rc-kpi"><div class="n">Mudam de dia ou fôrma</div><b>{{ cmp.mudam|length }}</b><div class="d">dentro do período</div></div>
+  {% if rel.fila %}<div class="rc-kpi"><div class="n">Atrasadas repostas</div><b>{{ rel.atrasadas_repostas }} de {{ rel.atrasadas }}</b><div class="d">{{ rel.sobra|sum(attribute='n') }} peças não couberam</div></div>{% endif %}
+</section>
+
+<section class="rc-caixa" aria-label="Aprovar">
+  <header><h2>Aprovar o período</h2><span class="meta">o oficial passa a ser o anterior fora do período + este rascunho dentro dele; peça puxada para dentro do período sai de onde estava depois</span></header>
+  <div class="corpo">
+    <form method="get" class="rc-ap" style="margin-bottom:8px">
+      <label>De<input type="date" name="de" value="{{ de.isoformat() }}" min="{{ (hoje + timedelta(days=1)).isoformat() }}"></label>
+      <label>Até<input type="date" name="ate" value="{{ ate.isoformat() }}"></label>
+      <button type="submit" class="sec">Atualizar a comparação</button>
+      <span class="meta">período do rascunho: {{ p0.strftime('%d/%m') }} a {{ p1.strftime('%d/%m') }}</span>
+    </form>
+    {% if pode %}<form method="post" action="/planejar/rascunhos/{{ r.id }}/aprovar" class="rc-ap"
+      onsubmit="return confirm('Aprovar {{ de.strftime('%d/%m') }} a {{ ate.strftime('%d/%m') }} como plano oficial? Entram {{ cmp.entram|length }}, saem {{ cmp.saem|length }}, mudam {{ cmp.mudam|length }}.')">
+      <input type="hidden" name="de" value="{{ de.isoformat() }}"><input type="hidden" name="ate" value="{{ ate.isoformat() }}">
+      <button type="submit">Aprovar {{ de.strftime('%d/%m') }} a {{ ate.strftime('%d/%m') }} como oficial</button>
+    </form>{% endif %}
+  </div>
+</section>
+
+<section class="rc-caixa" aria-label="Por dia">
+  <header><h2>Por dia</h2><span class="meta">peças e m³: oficial hoje × rascunho</span></header>
+  <div style="overflow-x:auto"><table class="rc-t">
+    <thead><tr><th>Dia</th><th class="n">Oficial</th><th class="n">Rascunho</th><th class="n">m³ oficial</th><th class="n">m³ rascunho</th></tr></thead>
+    <tbody>{% for x in cmp.dias %}<tr><td>{{ DIAS[x.dia.weekday()] }} {{ x.dia.strftime('%d/%m') }}{% if x.dia in feriados %} <small style="display:inline;color:#b3261e">{{ feriados[x.dia] }}</small>{% endif %}</td>
+      <td class="n">{{ x.of }}</td><td class="n">{{ x.ra }}</td><td class="n">{{ x.vof|num(1) }}</td><td class="n">{{ x.vra|num(1) }}</td></tr>
+    {% else %}<tr><td colspan="5" style="color:var(--suave)">Nada programado no período.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:14px">
+<section class="rc-caixa" aria-label="Entram">
+  <header><h2>Entram ({{ cmp.entram|length }})</h2></header>
+  <div class="rc-rol"><table class="rc-t"><thead><tr><th>Peça</th><th>Dia · fôrma</th><th>Obs.</th></tr></thead>
+    <tbody>{% for x in cmp.entram %}<tr><td><b>{{ x.peca }}</b><small>{{ x.obra }} · {{ x.codigo or 'lote' }}</small></td><td>{{ x.data }} · {{ x.forma }}{% if x.antes %}<small>no oficial estava em {{ x.antes }}</small>{% endif %}</td><td><small>{{ x.obs }}</small></td></tr>
+    {% else %}<tr><td colspan="3" style="color:var(--suave)">Nenhuma.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+<section class="rc-caixa" aria-label="Saem">
+  <header><h2>Saem ({{ cmp.saem|length }})</h2></header>
+  <div class="rc-rol"><table class="rc-t"><thead><tr><th>Peça</th><th>Estava em</th><th></th></tr></thead>
+    <tbody>{% for x in cmp.saem %}<tr><td><b>{{ x.peca }}</b><small>{{ x.obra }} · {{ x.codigo or 'lote' }}</small></td><td>{{ x.data }} · {{ x.forma }}</td><td>{% if x.feita %}<small>já fabricada</small>{% else %}<small style="color:#b3261e">fica sem data</small>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="3" style="color:var(--suave)">Nenhuma.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+</div>
+<section class="rc-caixa" aria-label="Mudam">
+  <header><h2>Mudam de dia ou fôrma ({{ cmp.mudam|length }})</h2></header>
+  <div class="rc-rol"><table class="rc-t"><thead><tr><th>Peça</th><th>Oficial</th><th>Rascunho</th><th class="n">Dias</th></tr></thead>
+    <tbody>{% for x in cmp.mudam|sort(attribute='dias', reverse=true) %}<tr><td><b>{{ x.peca }}</b><small>{{ x.obra }} · {{ x.codigo or 'lote' }}</small></td><td>{{ x.antes }}</td><td>{{ x.depois }}</td><td class="n">{{ '%+d' % x.dias }}</td></tr>
+    {% else %}<tr><td colspan="4" style="color:var(--suave)">Nenhuma.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% if rel.fila and rel.sobra %}
+<section class="rc-caixa" aria-label="Não couberam">
+  <header><h2>Não couberam no período</h2><span class="meta">por obra, tipo e seção</span></header>
+  <div class="rc-rol"><table class="rc-t"><thead><tr><th>Obra</th><th>Tipo</th><th>Seção</th><th class="n">Peças</th></tr></thead>
+    <tbody>{% for g in rel.sobra %}<tr><td>{{ g.obra }}</td><td>{{ g.produto }}</td><td>{{ g.secao }}</td><td class="n">{{ g.n }}</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endif %}
+</div>
+{% endblock %}

@@ -21,7 +21,7 @@ from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, 
 from fastapi.responses import JSONResponse, FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -2097,6 +2097,7 @@ def planejar_quadro(request: Request, rev: int | None, de: str | None, ate: str 
     ac = pl.acumulado(db, r, dias, hoje) if r else None
     return tpl.TemplateResponse(request, "planejar_quadro.html", {
         "r": r, "revs": _revisoes(db), "de": d0, "ate": d1, "dias": dias, "q": q, "falt": falt, "hoje": hoje, "ac": ac, "reorg": pl.tem_reorg(r.id) if r else False, "sab_ok": pl.sabados_trabalhados(db),
+        "feriados": pl.feriados(db), "msg": request.query_params.get("msg", "")[:300], "n_rasc": len(__import__("app.rascunhos", fromlist=["lista"]).lista(db)),
         "obras": sorted({g["obra"] for g in falt}), "produtos": sorted({g["produto"] for g in falt}),
         "DIAS": ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"], "base": ultima_base(db)})
 
@@ -2169,11 +2170,21 @@ def planejar_proxima_excel(db: Session = Depends(get_db)):
 
 
 @app.post("/planejar/proxima/usar")
-def planejar_proxima_usar(db: Session = Depends(get_db)):
+def planejar_proxima_usar(request: Request, db: Session = Depends(get_db)):
+    """O quadro virtual vira um rascunho (cópia do oficial com a próxima semana trocada pelo quadro)."""
+    from . import rascunhos as rc
     from . import semana as sm
-    sm.gerar(db)
-    n = sm.usar(db)
-    return RedirectResponse(f"/planejar/proxima?msg={quote(f'{n} peça(s) da próxima semana passaram para o plano principal.')}", status_code=303)
+    v = sm.gerar(db)
+    if not v or not v.inicio:
+        return RedirectResponse("/planejar/proxima", status_code=303)
+    r = rc.copiar_oficial(db, _quem(request), v.inicio, v.fim)
+    db.execute(delete(ItemProg).where(ItemProg.revisao_id == r.id, ItemProg.data >= v.inicio, ItemProg.data <= v.fim))
+    for i in db.scalars(select(ItemProg).where(ItemProg.revisao_id == v.id, ItemProg.data >= v.inicio, ItemProg.data <= v.fim)):
+        db.add(ItemProg(revisao_id=r.id, data=i.data, nave=i.nave, forma=i.forma, obra=i.obra, peca=i.peca, codigo=i.codigo,
+                        produto=i.produto, secao=i.secao, comprimento=i.comprimento, qtd=i.qtd, volume=i.volume, tipo=i.tipo, obs=i.obs))
+    r.nome = f"Rascunho · próxima semana {v.inicio:%d/%m} a {v.fim:%d/%m} (quadro virtual)"
+    db.commit()
+    return RedirectResponse(f"/planejar/rascunhos/{r.id}", status_code=303)
 
 
 @app.post("/planejar/proxima/email")
@@ -2221,6 +2232,8 @@ def planejar_setup_remover(dados: dict = Body(...), db: Session = Depends(get_db
 @app.post("/planejar/autopreencher")
 def planejar_autopreencher(dados: dict = Body(...), db: Session = Depends(get_db)):
     r = db.get(RevisaoProg, int(dados["rev"])) or _404()
+    if (b := _bloqueio_oficial(r)):
+        return b
     d0, d1 = _data(dados.get("de")), _data(dados.get("ate"))
     if not d0 or not d1:
         return {"ok": False, "erro": "Período inválido."}
@@ -2240,6 +2253,8 @@ def _lote_e_dias(dados: dict):
 @app.post("/planejar/trazer")
 def planejar_trazer(dados: dict = Body(...), db: Session = Depends(get_db)):
     r = db.get(RevisaoProg, int(dados["rev"])) or _404()
+    if (b := _bloqueio_oficial(r)):
+        return b
     o = db.get(RevisaoProg, int(dados["origem"])) or _404()
     d0, d1 = _data(dados.get("de")), _data(dados.get("ate"))
     if not d0 or not d1 or o.id == r.id:
@@ -2253,6 +2268,8 @@ def planejar_trazer(dados: dict = Body(...), db: Session = Depends(get_db)):
 def planejar_tirar_sem_desenho(dados: dict = Body(...), db: Session = Depends(get_db)):
     """Tira do autopreenchimento as peças sem desenho ou com desenho bloqueado no Autodoc."""
     r = db.get(RevisaoProg, int(dados["rev"])) or _404()
+    if (b := _bloqueio_oficial(r)):
+        return b
     fora = pl.tirar_auto_sem_desenho(db, r)
     return {"ok": True, "n": len(fora), "pecas": fora}
 
@@ -2260,6 +2277,8 @@ def planejar_tirar_sem_desenho(dados: dict = Body(...), db: Session = Depends(ge
 @app.post("/planejar/desfazer-auto")
 def planejar_desfazer_auto(dados: dict = Body(...), db: Session = Depends(get_db)):
     r = db.get(RevisaoProg, int(dados["rev"])) or _404()
+    if (b := _bloqueio_oficial(r)):
+        return b
     return {"ok": True, "n": pl.desfazer_auto(db, r)}
 
 
@@ -2325,6 +2344,8 @@ def planejar_sabado(dados: dict = Body(...), db: Session = Depends(get_db)):
 def planejar_reorganizar(dados: dict = Body(...), db: Session = Depends(get_db)):
     """Recoloca as peças a fazer do período na fôrma que faz mais sentido (com desfazer)."""
     r = db.get(RevisaoProg, int(dados["rev"])) or _404()
+    if (b := _bloqueio_oficial(r)):
+        return b
     de, ate = _data(dados.get("de")), _data(dados.get("ate"))
     if not de or not ate:
         return {"ok": False, "erro": "Informe o período."}
@@ -2334,6 +2355,8 @@ def planejar_reorganizar(dados: dict = Body(...), db: Session = Depends(get_db))
 @app.post("/planejar/desfazer-reorganizar")
 def planejar_desfazer_reorganizar(dados: dict = Body(...), db: Session = Depends(get_db)):
     r = db.get(RevisaoProg, int(dados["rev"])) or _404()
+    if (b := _bloqueio_oficial(r)):
+        return b
     return {"ok": True, "n": pl.desfazer_reorg(db, r)}
 
 
@@ -2351,6 +2374,8 @@ def planejar_exportar(rev: int, de: str, ate: str = "", db: Session = Depends(ge
 @app.post("/planejar/mover")
 def planejar_mover(dados: dict = Body(...), db: Session = Depends(get_db)):
     r = db.get(RevisaoProg, int(dados["rev"])) or _404()
+    if (b := _bloqueio_oficial(r)):
+        return b
     f = db.get(Forma, int(dados["forma"])) or _404()
     d = _data(dados.get("dia")) or _404()
     return pl.mover(db, r, [int(x) for x in dados.get("ids", [])][:500], f, d, bool(dados.get("forcar")))
@@ -2359,15 +2384,29 @@ def planejar_mover(dados: dict = Body(...), db: Session = Depends(get_db)):
 @app.post("/planejar/alocar")
 def planejar_alocar(dados: dict = Body(...), db: Session = Depends(get_db)):
     r = db.get(RevisaoProg, int(dados["rev"])) or _404()
+    if (b := _bloqueio_oficial(r)):
+        return b
     f = db.get(Forma, int(dados["forma"])) or _404()
     d = _data(dados.get("dia")) or _404()
     cods = [str(c) for c in dados.get("codigos", [])][:500]
     return pl.alocar(db, r, f, d, cods, bool(dados.get("forcar")))
 
 
+def _bloqueio_oficial(r: RevisaoProg | None):
+    """O plano oficial só muda por aprovação de um rascunho (Planejar > Rascunhos)."""
+    if r is not None and not r.rascunho:
+        msg = "O plano oficial não se edita direto: ajuste num rascunho e aprove o período em Rascunhos."
+        return {"ok": False, "erro": msg, "problemas": [msg], "pode_forcar": False}
+    return None
+
+
 @app.post("/planejar/remover")
 def planejar_remover(dados: dict = Body(...), db: Session = Depends(get_db)):
     ids = [int(x) for x in dados.get("ids", [])]
+    revs = {rid for (rid,) in db.execute(select(ItemProg.revisao_id).where(ItemProg.id.in_(ids or [0])).distinct())}
+    for rid in revs:
+        if (b := _bloqueio_oficial(db.get(RevisaoProg, rid))):
+            return b
     n = 0
     for it in db.scalars(select(ItemProg).where(ItemProg.id.in_(ids))):
         db.delete(it)
@@ -2378,13 +2417,14 @@ def planejar_remover(dados: dict = Body(...), db: Session = Depends(get_db)):
 
 @app.post("/planejar/revisao")
 def planejar_revisao(rev: str = Form(""), dia: str = Form(""), modo: str = Form("copia"), db: Session = Depends(get_db)):
-    agora = datetime.now()
+    """Novo rascunho: cópia de uma revisão (normalmente o oficial) ou vazio. Só vale depois de aprovado."""
+    agora = datetime.now(plannix.BAHIA)
     if modo == "copia" and rev:
         r = db.get(RevisaoProg, int(rev)) or _404()
-        nova = pl.copiar_revisao(db, r, f"Planejamento {agora:%d/%m %H:%M} (cópia de {r.nome})")
+        nova = pl.copiar_revisao(db, r, f"Rascunho {agora:%d/%m %H:%M} (cópia de {r.nome})", rascunho=True)
     else:
         d = _data(dia) or date.today()
-        nova = RevisaoProg(nome=f"Planejamento {agora:%d/%m %H:%M}", inicio=d, fim=d)
+        nova = RevisaoProg(nome=f"Rascunho vazio {agora:%d/%m %H:%M}", inicio=d, fim=d, rascunho=True)
         db.add(nova)
         db.commit()
     return RedirectResponse(f"/planejar?rev={nova.id}&dia={dia}", status_code=303)
@@ -2467,9 +2507,9 @@ def replanejamento_planilha(rid: int, db: Session = Depends(get_db)):
 
 @app.post("/planejar/replanejamento/{rid}/publicar")
 def replanejamento_publicar(rid: int, db: Session = Depends(get_db)):
-    r = db.get(RevisaoProg, rid) or _404()
-    rp.publicar(db, r)
-    return RedirectResponse(f"/planejar/replanejamento/{rid}", status_code=303)
+    """Publicar agora é aprovar um período do rascunho (Rascunhos)."""
+    db.get(RevisaoProg, rid) or _404()
+    return RedirectResponse(f"/planejar/rascunhos/{rid}", status_code=303)
 
 
 @app.get("/planejar/forma/{fid}", response_class=HTMLResponse)
@@ -3145,3 +3185,122 @@ def rdf_pdf(dia: str | None = None, nave: str = "", db: Session = Depends(get_db
     nave = nave if nave in rdf.NAVES else ""
     nome = f"RDF_{nave or 'naves'}_{d:%d-%m-%Y}.pdf"
     return Response(_rdf_pdf(db, d, nave), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{nome}"'})
+
+
+# ======================================================== rascunhos e aprovação do planejamento
+@app.get("/planejar/rascunhos", response_class=HTMLResponse)
+def rascunhos_tela(request: Request, msg: str = "", erro: str = "", db: Session = Depends(get_db)):
+    from . import rascunhos as rc
+    hoje = pl.hoje_bahia()
+    seg = rc.proxima_segunda(hoje)
+    of = rc.oficial(db)
+    fer = pl.feriados(db)
+    return tpl.TemplateResponse(request, "rascunhos.html", {
+        "lista": [rc.resumo_lista(db, r) for r in rc.lista(db)], "oficial": of, "aprovacoes": rc.aprovacoes(db),
+        "seg": seg, "sab": seg + timedelta(days=5), "fim15": seg + timedelta(days=12), "hoje": hoje,
+        "feriados": sorted((d, m) for d, m in fer.items() if d >= hoje - timedelta(days=7)),
+        "msg": msg[:300], "erro": erro[:300], "pode": request.state.nivel_pagina >= 2, "base": ultima_base(db)})
+
+
+def _volta(url: str, msg: str = "", erro: str = ""):
+    sep = "&" if "?" in url else "?"
+    return RedirectResponse(url + (f"{sep}msg={quote(msg)}" if msg else "") + (f"{sep}erro={quote(erro)}" if erro else ""), status_code=303)
+
+
+@app.post("/planejar/rascunhos/gerar")
+def rascunhos_gerar(request: Request, de: str = Form(...), ate: str = Form(...), db: Session = Depends(get_db)):
+    from . import rascunhos as rc
+    d0, d1 = _data(de), _data(ate)
+    if not d0 or not d1 or d1 < d0 or (d1 - d0).days > 45:
+        return _volta("/planejar/rascunhos", erro="Período inválido (até 45 dias).")
+    try:
+        r = rc.gerar(db, d0, d1, _quem(request))
+    except ValueError as e:
+        db.rollback()
+        return _volta("/planejar/rascunhos", erro=str(e))
+    return RedirectResponse(f"/planejar/rascunhos/{r.id}", status_code=303)
+
+
+@app.post("/planejar/rascunhos/copiar")
+def rascunhos_copiar(request: Request, de: str = Form(""), ate: str = Form(""), db: Session = Depends(get_db)):
+    from . import rascunhos as rc
+    try:
+        r = rc.copiar_oficial(db, _quem(request), _data(de), _data(ate))
+    except ValueError as e:
+        return _volta("/planejar/rascunhos", erro=str(e))
+    d0 = _data(de) or rc.proxima_segunda(pl.hoje_bahia())
+    d1 = _data(ate) or d0 + timedelta(days=13)
+    if "application/json" in request.headers.get("accept", ""):
+        return {"ok": True, "url": f"/planejar?rev={r.id}&de={d0.isoformat()}&ate={d1.isoformat()}"}
+    return RedirectResponse(f"/planejar?rev={r.id}&de={d0.isoformat()}&ate={d1.isoformat()}", status_code=303)
+
+
+@app.post("/planejar/rascunhos/{rid}/duplicar")
+def rascunhos_duplicar(request: Request, rid: int, db: Session = Depends(get_db)):
+    from . import rascunhos as rc
+    r = db.get(RevisaoProg, rid) or _404()
+    n = rc.duplicar(db, r, _quem(request))
+    return RedirectResponse(f"/planejar/rascunhos/{n.id}", status_code=303)
+
+
+@app.post("/planejar/rascunhos/{rid}/excluir")
+def rascunhos_excluir(rid: int, db: Session = Depends(get_db)):
+    r = db.get(RevisaoProg, rid) or _404()
+    if not r.rascunho:
+        return _volta("/planejar/rascunhos", erro="Só rascunho pode ser excluído aqui.")
+    nome = r.nome
+    db.delete(r)
+    db.commit()
+    return _volta("/planejar/rascunhos", msg=f"Rascunho excluído: {nome}")
+
+
+@app.get("/planejar/rascunhos/{rid}", response_class=HTMLResponse)
+def rascunho_tela(request: Request, rid: int, de: str = "", ate: str = "", msg: str = "", erro: str = "", db: Session = Depends(get_db)):
+    from . import rascunhos as rc
+    r = db.get(RevisaoProg, rid) or _404()
+    if not r.rascunho:
+        return RedirectResponse(f"/planejar?rev={rid}", status_code=303)
+    p0, p1 = rc.periodo(r)
+    hoje = pl.hoje_bahia()
+    d0 = _data(de) or max(p0, hoje + timedelta(days=1))
+    d1 = _data(ate) or max(p1, d0)
+    cmp = rc.comparar(db, r, d0, d1)
+    dias = pl.dias_periodo(d0, d1)
+    return tpl.TemplateResponse(request, "rascunho.html", {
+        "r": r, "rel": r.relatorio or {}, "ra": (r.relatorio or {}).get("rascunho") or {}, "de": d0, "ate": d1, "p0": p0, "p1": p1,
+        "cmp": cmp, "dias": dias, "hoje": hoje, "feriados": pl.feriados(db),
+        "sab_ok": pl.sabados_trabalhados(db), "msg": msg[:300], "erro": erro[:300], "pode": request.state.nivel_pagina >= 2,
+        "DIAS": ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"], "base": ultima_base(db)})
+
+
+@app.post("/planejar/rascunhos/{rid}/aprovar")
+def rascunho_aprovar(request: Request, rid: int, de: str = Form(...), ate: str = Form(...), db: Session = Depends(get_db)):
+    from . import rascunhos as rc
+    r = db.get(RevisaoProg, rid) or _404()
+    d0, d1 = _data(de), _data(ate)
+    if not d0 or not d1:
+        return _volta(f"/planejar/rascunhos/{rid}", erro="Informe o período.")
+    try:
+        nova = rc.aprovar(db, r, d0, d1, _quem(request))
+    except ValueError as e:
+        db.rollback()
+        return _volta(f"/planejar/rascunhos/{rid}?de={de}&ate={ate}", erro=str(e))
+    a = nova.relatorio["aprovacao"]
+    return _volta(f"/planejar?de={d0.isoformat()}&ate={d1.isoformat()}",
+                  msg=f"Aprovado: {d0:%d/%m} a {d1:%d/%m} agora é o plano oficial ({a['pecas']} peças; {a['entram']} entraram, {a['saem']} saíram, {a['mudam']} mudaram).")
+
+
+@app.post("/planejar/feriados")
+def planejar_feriados(dia: str = Form(...), motivo: str = Form(""), acao: str = Form("incluir"), volta: str = Form("/planejar/rascunhos"),
+                      db: Session = Depends(get_db)):
+    d = _data(dia)
+    if not d:
+        return _volta("/planejar/rascunhos", erro="Data inválida.")
+    fs = pl.feriados(db)
+    if acao == "tirar":
+        fs.pop(d, None)
+    else:
+        fs[d] = motivo.strip() or "Feriado"
+    pl.gravar_feriados(db, fs)
+    destino = volta if volta.startswith("/planejar") else "/planejar/rascunhos"
+    return _volta(destino, msg=(f"{d:%d/%m} sem produção ({fs[d]})." if acao != "tirar" else f"{d:%d/%m} voltou a ter produção."))

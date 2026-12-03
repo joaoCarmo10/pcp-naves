@@ -237,9 +237,9 @@ def alocar(db: Session, rev: RevisaoProg, f: Forma, d: date, codigos: list[str],
     return {"ok": True, "n": len(pecas), "avisos": probs}
 
 
-def copiar_revisao(db: Session, rev: RevisaoProg, nome: str) -> RevisaoProg:
+def copiar_revisao(db: Session, rev: RevisaoProg, nome: str, rascunho: bool = False) -> RevisaoProg:
     """Nova revisão com os mesmos itens (sem apontamentos), para replanejar sem perder o histórico."""
-    nova = RevisaoProg(nome=nome[:120], inicio=rev.inicio, fim=rev.fim)
+    nova = RevisaoProg(nome=nome[:120], inicio=rev.inicio, fim=rev.fim, rascunho=rascunho)
     for i in rev.itens:
         nova.itens.append(ItemProg(data=i.data, nave=i.nave, forma=i.forma, obra=i.obra, peca=i.peca, codigo=i.codigo, produto=i.produto,
                                    secao=i.secao, comprimento=i.comprimento, qtd=i.qtd, volume=i.volume, tipo=i.tipo, obs=i.obs))
@@ -296,10 +296,31 @@ def sabados_trabalhados(db: Session) -> set[date]:
         return set()
 
 
+def feriados(db: Session) -> dict[date, str]:
+    """Dias sem produção na fábrica (feriado, ponte, parada geral), cadastrados pelo PCP: {dia: motivo}."""
+    import json
+    from .models import Config
+    c = db.get(Config, "feriados")
+    try:
+        return {date.fromisoformat(k): v for k, v in (json.loads(c.valor) if c and c.valor else {}).items()}
+    except (ValueError, AttributeError):
+        return {}
+
+
+def gravar_feriados(db: Session, fs: dict[date, str]) -> None:
+    import json
+    from .models import Config
+    c = db.get(Config, "feriados") or Config(chave="feriados")
+    c.valor = json.dumps({d.isoformat(): (m or "")[:60] for d, m in sorted(fs.items())}, ensure_ascii=False)
+    db.add(c)
+    db.commit()
+
+
 def dias_uteis(db: Session, dias: list[date]) -> list[date]:
-    """Dias com produção: sem domingo e sem sábado não marcado como trabalhado."""
+    """Dias com produção: sem domingo, sem feriado e sem sábado não marcado como trabalhado."""
     sab = sabados_trabalhados(db)
-    return [d for d in dias if d.weekday() != 6 and (d.weekday() != 5 or d in sab)]
+    fer = feriados(db)
+    return [d for d in dias if d.weekday() != 6 and (d.weekday() != 5 or d in sab) and d not in fer]
 
 
 def dias_periodo(de: date, ate: date) -> list[date]:
@@ -383,6 +404,9 @@ def parada(paradas: list, f: Forma, d: date):
 
 def aviso_parada(db: Session, f: Forma, d: date) -> list[str]:
     from . import premissas as pm
+    fer = feriados(db)
+    if d in fer:
+        return [f"{d:%d/%m} é dia sem produção ({fer[d] or 'feriado'})."]
     pr = parada([x for x in pm.ativas(db) if x.tipo == "parar_forma"], f, d)
     return [f"{f.nome} parada em {d:%d/%m}: {pr.obs or 'parar fôrma'}."] if pr else []
 

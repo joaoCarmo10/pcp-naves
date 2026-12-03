@@ -68,10 +68,16 @@ def _laje(d: Dem) -> bool:
     return fm._norm(d.p.produto) == "LAJE"
 
 
-def replanejar(db: Session, base: RevisaoProg, inicio: date, fim: date, sabado: bool | None = None) -> RevisaoProg:
+def replanejar(db: Session, base: RevisaoProg, inicio: date, fim: date, sabado: bool | None = None,
+                congelar: date | None = None, sequencia: bool = False, nome: str = "") -> RevisaoProg:
+    """congelar: o que a base programou de 'congelar' até a véspera do início fica onde está (semana em andamento) e não
+    entra na fila; só o que ficou antes de 'congelar' sem fazer é atrasada. sequencia: atrasadas e programadas entram
+    na ordem das datas da base (empurra, sem reordenar por obra); peças novas seguem a prioridade da obra."""
     from . import autodoc
     from . import cadastro as cad
+    from .planejar import feriados as _feriados
     pm.semear(db)
+    fer = set(_feriados(db))
     prs = pm.ativas(db)
     obras = list(db.scalars(select(Obra)))
     ativas = {o.id for o in obras if o.ativa}
@@ -108,7 +114,7 @@ def replanejar(db: Session, base: RevisaoProg, inicio: date, fim: date, sabado: 
     itens = sorted(base.itens, key=lambda i: (i.data, i.id))
     if sabado is None:
         sabado = any(i.data.weekday() == 5 for i in itens)
-    nova = RevisaoProg(nome=f"Replanejamento {inicio:%d/%m} a {fim:%d/%m} (base {base.nome})"[:200],
+    nova = RevisaoProg(nome=(nome or f"Replanejamento {inicio:%d/%m} a {fim:%d/%m} (base {base.nome})")[:200],
                        inicio=base.inicio or inicio, fim=max(fim, base.fim or fim), rascunho=True)
     db.add(nova)
 
@@ -142,10 +148,30 @@ def replanejar(db: Session, base: RevisaoProg, inicio: date, fim: date, sabado: 
     def pegar(cod: str, i: ItemProg, k: int):
         p = nf[cod]
         livres_por_nome[(p.obra.nome, p.peca)].remove(cod)
-        fila[cod] = nova_dem(p, 0 if i.data < inicio else 1, i, k)
+        fila[cod] = nova_dem(p, 0 if i.data < (congelar or inicio) else 1, i, k)
+
+    # semana em andamento: peças programadas de 'congelar' até a véspera ficam onde estão (não vão para a fila)
+    congelados: set[str] = set()
+    if congelar and congelar < inicio:
+        for i in itens:
+            if not (congelar <= i.data < inicio):
+                continue
+            if i.codigo:
+                if i.codigo in nf:
+                    congelados.add(i.codigo)
+                continue
+            base_nome = (i.peca or "").split(" (")[0].strip()
+            livres = livres_por_nome.get((i.obra, base_nome), [])
+            for cod in list(livres[:min(i.qtd or 1, len(livres))]):
+                livres.remove(cod)
+                congelados.add(cod)
 
     for k, i in enumerate(itens):
+        if congelar and congelar <= i.data < inicio:
+            continue
         if i.codigo:
+            if i.codigo in congelados:
+                continue
             if i.codigo in nf and i.codigo not in fila:
                 pegar(i.codigo, i, k)
             elif i.data >= inicio and i.codigo not in nf:
@@ -168,7 +194,7 @@ def replanejar(db: Session, base: RevisaoProg, inicio: date, fim: date, sabado: 
             elif not n:
                 fixos.append(i)      # sem peça no Plannix (ex.: New Jersey avulso): fica onde está
     for c, p in nf.items():
-        if c not in fila:
+        if c not in fila and c not in congelados:
             fila[c] = nova_dem(p, 2)
 
     # peças avulsas das premissas (fora do Plannix): data e fôrma fixas
@@ -195,6 +221,9 @@ def replanejar(db: Session, base: RevisaoProg, inicio: date, fim: date, sabado: 
             continue
         d.arranjo = _arranjo(d.p, idx)
         laje = _laje(d)   # laje: sequência da base (cronograma / ordem da folha), sem critério de armação
+        if sequencia and d.classe in (0, 1):   # empurra na ordem da base: data, depois a posição na folha
+            d.chave = (0 if d.fura else 1, d.classe, d.data0 or date.max, d.ordem0, d.prio, d.p.codigo)
+            continue
         d.chave = (0 if d.fura else 1, d.classe, d.prio, 0 if (laje or d.armada) else 1,
                    datetime.min if laje else (d.arm or datetime.max), d.data0 or date.max, d.ordem0 if laje else 0,
                    d.p.obra.nome, [] if laje else chave_natural(d.p.item or ""), d.p.produto, chave_natural(d.p.peca), d.p.codigo)
@@ -207,7 +236,7 @@ def replanejar(db: Session, base: RevisaoProg, inicio: date, fim: date, sabado: 
                         and (f.tipo == "unidade" or (d.p.comprimento or 0) > 0)]
     pref = {(f.id, id(d)) for f in formas for d in aceita[f.id] if d.forma0 and fm.item_e_da_forma(d.forma0, f)}
     dias = [inicio + timedelta(days=k) for k in range((fim - inicio).days + 1)]
-    dias = [d for d in dias if d.weekday() != 6 and (sabado or d.weekday() != 5)]
+    dias = [d for d in dias if d.weekday() != 6 and (sabado or d.weekday() != 5) and d not in fer]
 
     # pistas alternadas: segue a pista da base no dia; sem base, alterna com a do dia anterior
     pistas = sorted({f.codigo for f in formas if f.tipo == "pista"})
@@ -226,7 +255,7 @@ def replanejar(db: Session, base: RevisaoProg, inicio: date, fim: date, sabado: 
         ultima = pista_do_dia.get(dia, ultima)
 
     def cap_dia(f: Forma, dia: date) -> float:
-        if pm.forma_parada(prs, f.codigo, dia):
+        if dia in fer or pm.forma_parada(prs, f.codigo, dia):
             return 0
         if f.tipo == "pista" and len(pistas) > 1 and pista_do_dia.get(dia) != f.codigo:
             return 0
@@ -301,7 +330,8 @@ def replanejar(db: Session, base: RevisaoProg, inicio: date, fim: date, sabado: 
                 return False
             if d.garantida and dia < d.garantida:
                 return False
-            return not (dia == inicio and not (d.armada or d.pend or d.garantida or d.data0 == inicio or _laje(d)))
+            primeiro = dias[0] if dias else inicio   # 1º dia com produção: só peça já armada (armação é D-1)
+            return not (dia == primeiro and not (d.armada or d.pend or d.garantida or d.data0 == primeiro or _laje(d)))
 
         # seção do dia em cada fôrma de seção única: continua a de ontem se ainda tiver peça; senão a da 1ª da fila
         par = {a: b for x in MESMA_MONTAGEM for a, b in (x, x[::-1])}
@@ -393,7 +423,7 @@ def replanejar(db: Session, base: RevisaoProg, inicio: date, fim: date, sabado: 
     dia = fim
     while len(extra) < 12 and any(not d.feito and d.classe in (0, 1) for d in ordem):
         dia += timedelta(days=1)
-        if dia.weekday() == 6 or (not sabado and dia.weekday() == 5):
+        if dia.weekday() == 6 or (not sabado and dia.weekday() == 5) or dia in fer:
             continue
         if dia not in pista_do_dia and pistas:
             ant = pista_do_dia[max(pista_do_dia)] if pista_do_dia else pistas[0]
@@ -446,6 +476,8 @@ def replanejar(db: Session, base: RevisaoProg, inicio: date, fim: date, sabado: 
                                    chave_natural(x[1].peca), x[1].codigo))
     nova.relatorio = dict(
         inicio=inicio.isoformat(), fim=fim.isoformat(), base=base.nome, base_id=base.id, sabado=sabado,
+        congelar=congelar.isoformat() if congelar else "", congelados=len(congelados), sequencia=sequencia,
+        feriados=sorted(d.isoformat() for d in fer if inicio <= d <= fim + timedelta(days=21)),
         fila=len(ordem) + len(bloqueadas), programadas=sum(d.feito for d in ordem),
         atrasadas=sum(d.classe == 0 for d in ordem), atrasadas_repostas=sum(d.feito and d.classe == 0 for d in ordem),
         ja_feitas=ja_feitas, tiradas_premissa=tiradas_premissa, fixos=len(fixos) - avulsas, avulsas=avulsas,
