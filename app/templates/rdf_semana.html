@@ -32,7 +32,7 @@
   <div class="rdf-rol"><table class="rdf-t">
     <thead><tr><th>Nave</th><th class="n">Programadas</th><th class="n">No prazo</th><th class="n">PPC peças</th><th class="n">PPC m³</th><th class="n">Peças concretadas</th><th class="n">m³ concretado</th><th class="n">m³ fora do programa</th><th class="n">Min. parados</th></tr></thead>
     <tbody>{% for nv in NAVES + ['Total'] %}{% set a = s.acc[nv] %}<tr{% if nv == 'Total' %} style="font-weight:600"{% endif %}><td>{{ NOMES_AREA.get(nv, nv) }}</td><td class="n">{{ a.prog }}</td><td class="n">{{ a.ok }}</td>
-      <td class="n {{ 'st-ok' if a.ppc is not none and a.ppc >= .9 else 'st-atr' if a.ppc is not none and a.ppc >= .75 else 'st-nao' if a.ppc is not none }}">{{ m.pct(a.ppc) }}</td><td class="n">{{ m.pct(a.ppc_vol) }}</td>
+      <td class="n {{ 'st-ok' if a.ppc is not none and a.ppc >= 0.9 else 'st-atr' if a.ppc is not none and a.ppc >= 0.75 else 'st-nao' if a.ppc is not none }}">{{ m.pct(a.ppc) }}</td><td class="n">{{ m.pct(a.ppc_vol) }}</td>
       <td class="n">{{ a.nconc }}</td><td class="n">{{ m.num(a.vconc, 1) }}</td><td class="n">{{ m.num(a.vfora, 1) }}</td>
       <td class="n">{% if nv == 'Total' %}{{ s.oc_sem.values()|sum(attribute='min') }}{% else %}{{ s.oc_sem[nv].min }}{% endif %}</td></tr>{% endfor %}
       <tr><td>Nave 4 · Armação</td><td class="n">{{ ar.n_tot }}</td><td class="n">{{ ar.n_ok }}</td><td class="n">{{ m.pct(ar.ppc_n) }}</td><td class="n" title="PPC em kg">{{ m.pct(ar.ppc_kg) }} kg</td><td class="n">-</td><td class="n">{{ m.num(ar.kg_dia, 0) }} kg armados</td><td class="n">-</td><td class="n">{{ s.oc_sem.ARM.min }}</td></tr>
@@ -70,7 +70,7 @@
   <header><h2>PPC por processo</h2><span class="meta">semana inteira; o detalhe por dia está no Painel de PPC</span></header>
   <div class="rdf-rol"><table class="rdf-t"><thead><tr><th>Processo</th><th>Onde mede</th><th class="n">No prazo</th><th class="n">Programado</th><th class="n">PPC</th></tr></thead>
     <tbody>{% for l in s.linhas %}<tr><td>{{ l.nome }}</td><td><span class="cod" style="display:inline">{{ l.onde }}</span></td><td class="n">{{ m.num(l.ok, 0) }}</td><td class="n">{{ m.num(l.n, 0) }}</td>
-      <td class="n {{ 'st-ok' if l.ppc is not none and l.ppc >= .9 else 'st-atr' if l.ppc is not none and l.ppc >= .75 else 'st-nao' if l.ppc is not none }}">{{ m.pct(l.ppc) }}</td></tr>{% endfor %}</tbody></table></div>
+      <td class="n {{ 'st-ok' if l.ppc is not none and l.ppc >= 0.9 else 'st-atr' if l.ppc is not none and l.ppc >= 0.75 else 'st-nao' if l.ppc is not none }}">{{ m.pct(l.ppc) }}</td></tr>{% endfor %}</tbody></table></div>
 </section>
 
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:14px">
