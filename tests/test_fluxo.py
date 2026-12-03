@@ -2196,7 +2196,7 @@ def test_rdf_producao_fechamento_e_email(cliente):
     assert p["kpi"]["prog"] == 4 and p["kpi"]["no_prazo"] == 2 and p["kpi"]["ppc"] == 0.5 and p["kpi"]["sem_causa"] == 2
     assert [x["codigo"] for x in p["fora"]] == ["1005"] and p["fora"][0]["tipo"] == "não programada"
     h = cliente.get("/rdf/producao?dia=2026-11-25&nave=N3").text
-    assert "Liberada?" in h and "liberada pela qualidade" in h
+    assert "Liberada pela qualidade?" in h and "liberada pela qualidade 27/11" in h and "projeto liberado" not in h
     assert "Relatório diário de fabricação" in h and "50,0%" in h and "trocada pela 1001" in h and "Fora do programa" in h
     assert "revisada depois do início do turno" in h
     assert h.count('class="jus"') == 2 and "sugerida pelo app (confirme)" in h          # causa lançada direto no RDF
