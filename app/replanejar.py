@@ -94,6 +94,10 @@ def replanejar(db: Session, base: RevisaoProg, inicio: date, fim: date, sabado: 
     pend_lista: list[tuple[str, Peca, str]] = []   # (motivo, peça, observação) do que não entra
     todas = list(db.scalars(select(Peca)))
     existe_cod = {p.codigo for p in todas}
+    # rascunho pela regra: o que o oficial já programa do início em diante fica, mesmo que uma premissa o tirasse
+    # (a decisão mais recente do PCP é o plano); a premissa continua valendo para as peças novas
+    no_plano = {i.codigo for i in base.itens if sequencia and i.codigo and i.data >= inicio}
+    mantidas_premissa: Counter = Counter()
     existe_nome = {(p.obra.nome, p.peca) for p in todas}
     for p in todas:
         if (p.fabricada and not pm.pendente(prs, p)) or p.obra_id not in ativas:
@@ -103,6 +107,9 @@ def replanejar(db: Session, base: RevisaoProg, inicio: date, fim: date, sabado: 
             pend_lista.append(("Fora da área de atuação", p, "Outra empresa (área de atuação da obra)"))
             continue
         m = pm.motivo_fora(prs, p)
+        if m and p.codigo in no_plano:
+            mantidas_premissa[m] += 1
+            m = None
         if m:
             excluidas[m] += 1
             excl_lista.append(p.codigo)
@@ -477,6 +484,7 @@ def replanejar(db: Session, base: RevisaoProg, inicio: date, fim: date, sabado: 
     nova.relatorio = dict(
         inicio=inicio.isoformat(), fim=fim.isoformat(), base=base.nome, base_id=base.id, sabado=sabado,
         congelar=congelar.isoformat() if congelar else "", congelados=len(congelados), sequencia=sequencia,
+        mantidas_premissa=dict(mantidas_premissa.most_common()),
         feriados=sorted(d.isoformat() for d in fer if inicio <= d <= fim + timedelta(days=21)),
         fila=len(ordem) + len(bloqueadas), programadas=sum(d.feito for d in ordem),
         atrasadas=sum(d.classe == 0 for d in ordem), atrasadas_repostas=sum(d.feito and d.classe == 0 for d in ordem),

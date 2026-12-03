@@ -138,11 +138,15 @@ def comparar(db: Session, r: RevisaoProg, de: date, ate: date) -> dict:
     fmt = lambda i: {"obra": i.obra, "peca": i.peca, "codigo": i.codigo or "", "data": i.data.strftime("%d/%m"), "forma": i.forma,
                      "obs": i.obs or ""}
     sem_lugar = [i for i in saem if (i.codigo or "") not in fab]
+    motivos = {x.get("codigo"): f'{x.get("motivo")}: {x.get("obs")}' for x in ((r.relatorio or {}).get("pendencias") or []) if x.get("codigo")}
+    fora_janela = {i.codigo: i.data for i in r.itens if i.codigo and i.data > ate}
     return {
         "de": de, "ate": ate, "oficial": of.nome if of else "", "oficial_id": of.id if of else None,
         "base_mudou": bool(of and ((r.relatorio or {}).get("rascunho") or {}).get("base_id") not in (None, of.id)),
         "entram": [dict(fmt(i), antes=(depois[i.codigo].data.strftime("%d/%m") if i.codigo in depois else "")) for i in entram],
-        "saem": [dict(fmt(i), feita=(i.codigo or "") in fab) for i in saem], "sem_lugar": len(sem_lugar),
+        "saem": [dict(fmt(i), feita=(i.codigo or "") in fab, motivo=motivos.get(i.codigo or "", ""),
+                      depois=(fora_janela[i.codigo].strftime("%d/%m") if i.codigo in fora_janela else "")) for i in saem],
+        "sem_lugar": len([i for i in sem_lugar if i.codigo not in fora_janela]),
         "mudam": [{"obra": n.obra, "peca": n.peca, "codigo": n.codigo or "", "antes": f"{o.data:%d/%m} {o.forma}",
                    "depois": f"{n.data:%d/%m} {n.forma}", "dias": (n.data - o.data).days} for o, n in mudam],
         "dias": [{"dia": d, **v} for d, v in sorted(por_dia.items())],

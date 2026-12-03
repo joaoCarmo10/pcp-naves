@@ -31,6 +31,8 @@
 {% if msg %}<p class="aviso ok">{{ msg }}</p>{% endif %}
 {% if erro %}<p class="aviso erro">{{ erro }}</p>{% endif %}
 {% if rel.aprovado %}<p class="aviso ok">Aprovado em {{ rel.aprovado.quando }} por {{ rel.aprovado.quem }} para {{ rel.aprovado.de[8:10] }}/{{ rel.aprovado.de[5:7] }} a {{ rel.aprovado.ate[8:10] }}/{{ rel.aprovado.ate[5:7] }}. Pode ajustar e aprovar de novo.</p>{% endif %}
+{% if rel.mantidas_premissa %}<p class="aviso">Ficaram no rascunho porque já estavam no oficial, mesmo com premissa contra: {% for m, n in rel.mantidas_premissa.items() %}{{ n }} ({{ m }}){{ '; ' if not loop.last }}{% endfor %}. Se a premissa ainda vale, tire as peças no quadro ou desative a premissa.</p>{% endif %}
+{% if rel.excluidas %}<p class="meta" style="margin:-4px 0 10px">Fora do rascunho pelas premissas e escopo: {% for m, n in rel.excluidas.items() %}{{ n }} ({{ m }}){{ '; ' if not loop.last }}{% endfor %}. <a href="/planejar/premissas">Ver premissas</a></p>{% endif %}
 {% if cmp.base_mudou %}<p class="aviso">O oficial mudou depois que este rascunho foi feito (agora é “{{ cmp.oficial }}”). Confira a comparação antes de aprovar.</p>{% endif %}
 
 <section class="rc-kpis" aria-label="Resumo do período">
@@ -79,7 +81,7 @@
 <section class="rc-caixa" aria-label="Saem">
   <header><h2>Saem ({{ cmp.saem|length }})</h2></header>
   <div class="rc-rol"><table class="rc-t"><thead><tr><th>Peça</th><th>Estava em</th><th></th></tr></thead>
-    <tbody>{% for x in cmp.saem %}<tr><td><b>{{ x.peca }}</b><small>{{ x.obra }} · {{ x.codigo or 'lote' }}</small></td><td>{{ x.data }} · {{ x.forma }}</td><td>{% if x.feita %}<small>já fabricada</small>{% else %}<small style="color:#b3261e">fica sem data</small>{% endif %}</td></tr>
+    <tbody>{% for x in cmp.saem %}<tr><td><b>{{ x.peca }}</b><small>{{ x.obra }} · {{ x.codigo or 'lote' }}</small></td><td>{{ x.data }} · {{ x.forma }}</td><td>{% if x.feita %}<small>já fabricada</small>{% elif x.depois %}<small>vai para {{ x.depois }} (fora do período aprovado)</small>{% else %}<small style="color:#b3261e">fica sem data{% if x.motivo %} · {{ x.motivo }}{% endif %}</small>{% endif %}</td></tr>
     {% else %}<tr><td colspan="3" style="color:var(--suave)">Nenhuma.</td></tr>{% endfor %}</tbody></table></div>
 </section>
 </div>
