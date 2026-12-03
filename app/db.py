@@ -147,6 +147,6 @@ def migrar():
                 cx.execute(text("ALTER TABLE pecas ADD COLUMN vol_projeto FLOAT"))
             for col, tipo in (("hora_corte_dobra", "TIMESTAMP"), ("traco", "VARCHAR(40) DEFAULT ''"),
                               ("taxa_aco_prot", "FLOAT"), ("modelo_protensao", "VARCHAR(60) DEFAULT ''"),
-                              ("peso_aco_frouxo", "FLOAT")):
+                              ("peso_aco_frouxo", "FLOAT"), ("forma_fab", "VARCHAR(60) DEFAULT ''")):
                 if col not in cols:
                     cx.execute(text(f"ALTER TABLE pecas ADD COLUMN {col} {tipo}"))

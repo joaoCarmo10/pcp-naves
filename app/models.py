@@ -38,6 +38,7 @@ class Peca(Base):
     data_baixa: Mapped[date | None] = mapped_column(Date, nullable=True)                # dia em que saiu da lista "a realizar"
     hora_armacao: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     hora_corte_dobra: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    forma_fab: Mapped[str] = mapped_column(String(60), default="")             # fôrma em que foi concretada (Plannix)
     traco: Mapped[str] = mapped_column(String(40), default="")                 # traço real do concreto (Plannix)
     taxa_aco_prot: Mapped[float | None] = mapped_column(Float, nullable=True)  # kg/m³ (Plannix)
     modelo_protensao: Mapped[str] = mapped_column(String(60), default="")
@@ -444,3 +445,39 @@ class QuadroItem(Base):
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     atualizado_por: Mapped[str] = mapped_column(String(60), default="")
     atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
+class EtapaBip(Base):
+    """Bip de uma etapa da fábrica no Plannix (etapas.sql): corte e dobra, armação, fôrma, fôrma+armação, concretagem,
+    acabamento. A tabela é trocada inteira a cada leitura; verif = situação da verificação (L, R, P, A ou vazio)."""
+    __tablename__ = "etapas_bip"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    codigo: Mapped[str] = mapped_column(String(30), index=True)
+    etapa: Mapped[str] = mapped_column(String(20), index=True)
+    quando: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    registro: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    equipe: Mapped[str] = mapped_column(String(20), default="")
+    homens: Mapped[float | None] = mapped_column(Float, nullable=True)
+    horas: Mapped[float | None] = mapped_column(Float, nullable=True)
+    valor: Mapped[float | None] = mapped_column(Float, nullable=True)
+    forma: Mapped[str] = mapped_column(String(30), default="")
+    mobile: Mapped[bool] = mapped_column(Boolean, default=False)
+    verif: Mapped[str] = mapped_column(String(1), default="")
+    data_verif: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class RDFDia(Base):
+    """Relatório diário de fabricação de uma área (N1, N2, N3 ou ARM) num dia: ocorrências lançadas pela Produção ou
+    pelo PCP e, quando o dia é fechado, o retrato do que foi calculado (não muda mais) e o envio por e-mail."""
+    __tablename__ = "rdf_dias"
+    __table_args__ = (UniqueConstraint("dia", "area"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    dia: Mapped[date] = mapped_column(Date, index=True)
+    area: Mapped[str] = mapped_column(String(4))
+    ocorrencias: Mapped[dict] = mapped_column(JSON, default=dict)
+    fechado_em: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    fechado_por: Mapped[str] = mapped_column(String(60), default="")
+    retrato: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    envio: Mapped[dict | None] = mapped_column(JSON, nullable=True)      # {"pedido": iso, "enviado": iso, "ok": bool, "erro": str}
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+    atualizado_por: Mapped[str] = mapped_column(String(60), default="")

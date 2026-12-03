@@ -251,6 +251,7 @@ def importar_exportacao(db: Session, conteudo: bytes, arquivo: str) -> Importaca
             p.etapa = (_texto(r.get("Etapa")) or "")[:80]
         p.hora_armacao = _data_hora(r.get("Hora da Armação", "")) or p.hora_armacao
         p.hora_corte_dobra = _data_hora(r.get("Hora do Corte e Dobra", "")) or p.hora_corte_dobra
+        p.forma_fab = (_texto(r.get("Fôrma de Fabricação")) or p.forma_fab or "")[:60]
         p.traco = _texto(r.get("Traço Real")) or p.traco or ""
         p.modelo_protensao = _texto(r.get("Modelo de Protensão")) or p.modelo_protensao or ""
         taxa = next((r[c] for c in r if str(c).startswith("Taxa Aço Protendido")), "")

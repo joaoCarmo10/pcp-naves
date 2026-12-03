@@ -1,0 +1,11 @@
+{% macro pct(v, casas=1) %}{% if v is none %}-{% else %}{{ ('%.' ~ casas ~ 'f') | format(v * 100) | replace('.', ',') }}%{% endif %}{% endmacro %}
+{% macro num(v, casas=2) %}{% if v is none %}-{% else %}{{ '{:,.{}f}'.format(v, casas).replace(',', 'X').replace('.', ',').replace('X', '.') }}{% endif %}{% endmacro %}
+{% macro classe(v) %}{% if v is none %}{% elif v >= 0.9 %}bom{% elif v >= 0.75 %}medio{% else %}ruim{% endif %}{% endmacro %}
+{% macro dianav(base, extra='') %}
+  <div class="rdf-dia" role="group" aria-label="Dia">
+    <a href="{{ base }}?dia={{ ant }}{{ extra }}" aria-label="Dia anterior">‹</a>
+    <form method="get" action="{{ base }}" style="display:inline">{% if extra %}{% for kv in extra.lstrip('&').split('&') %}{% set k, v = kv.split('=') %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endif %}
+      <input type="date" name="dia" value="{{ d.isoformat() }}" max="{{ hoje }}" aria-label="Escolher o dia" onchange="this.form.submit()"></form>
+    {% if prox %}<a href="{{ base }}?dia={{ prox }}{{ extra }}" aria-label="Próximo dia">›</a>{% else %}<span class="x" aria-hidden="true">›</span>{% endif %}
+  </div>
+{% endmacro %}

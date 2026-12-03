@@ -1,0 +1,13 @@
+{%- macro pct(v) %}{% if v is none %}-{% else %}{{ '%.1f' | format(v * 100) | replace('.', ',') }}%{% endif %}{% endmacro -%}
+<div style="font-family:Segoe UI,Calibri,Arial,sans-serif;font-size:14px;color:#1d232b">
+<p style="margin:0 0 8px"><b>RDF {{ r.nave_txt }} · {{ r.dia_txt }}</b></p>
+<table style="border-collapse:collapse;margin:0 0 10px">
+<tr><td style="padding:4px 14px 4px 0;color:#5f6b7a">PPC concretagem</td><td style="padding:4px 0"><b>{{ pct(r.kpi.ppc) }}</b> ({{ r.kpi.no_prazo }} de {{ r.kpi.prog }} peças)</td></tr>
+<tr><td style="padding:4px 14px 4px 0;color:#5f6b7a">PPC em volume</td><td style="padding:4px 0">{{ pct(r.kpi.ppc_vol) }}</td></tr>
+<tr><td style="padding:4px 14px 4px 0;color:#5f6b7a">Volume concretado</td><td style="padding:4px 0">{{ '%.2f'|format(r.kpi.v_dia)|replace('.', ',') }} m³ ({{ '%.2f'|format(r.kpi.v_fora)|replace('.', ',') }} fora do programa)</td></tr>
+</table>
+{% set nao = r.linhas|rejectattr('feito')|list %}
+{% if nao %}<p style="margin:0 0 4px"><b>Não cumpridas</b></p>
+<ul style="margin:0 0 10px;padding-left:18px">{% for x in nao %}<li>{{ x.peca }} ({{ x.codigo or 'lote' }}): {{ x.causa }}{% if x.detalhe %} · {{ x.detalhe }}{% endif %}{% if x.acao %} · ação: {{ x.acao }}{% endif %}{% if x.resp %} ({{ x.resp }}){% endif %}</li>{% endfor %}</ul>{% endif %}
+<p style="margin:0;color:#5f6b7a;font-size:12px">Fechado por {{ fechado_por }} em {{ fech_em }}. RDF completo no PDF anexo.</p>
+</div>

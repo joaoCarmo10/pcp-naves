@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% import "_rdf_macros.html" as m with context %}
+{% block titulo %}RDF {{ r.nave_txt }} {{ d.strftime('%d/%m') }} | PCP Naves{% endblock %}
+{% block corpo %}
+<div class="rdf">
+{% include "_rdf_nav.html" %}
+<div class="rdf-topo">
+  <div>
+    <h1>Relatório diário de fabricação</h1>
+    <p class="sub" style="margin:2px 0 0">{{ r.dia_txt }} · {{ r.nave_txt }}{% if r.ref %} · programa de referência: {{ r.ref.nome }} (publicada {{ r.ref.publicada }}){% else %} · sem programação para o dia{% endif %}</p>
+  </div>
+  <div class="rdf-acoes">
+    {% if fech %}<span class="rdf-pill ok">Fechado por {{ fech.fechado_por }} · {{ fech_em }}</span>
+    {% elif r.em_andamento %}<span class="rdf-pill and">Dia em andamento</span>
+    {% elif nave %}<span class="rdf-pill">Aberto · {{ r.kpi.sem_causa }} sem causa</span>{% endif %}
+    <a class="botao sec peq" href="/rdf/pdf?dia={{ r.dia }}{% if nave %}&nave={{ nave }}{% endif %}" target="_blank" rel="noopener">Baixar PDF</a>
+    {% if nave and not r.em_andamento %}<a class="botao peq" href="/rdf/fechamento?dia={{ r.dia }}&nave={{ nave }}">{{ 'Ver fechamento' if fech else 'Justificar e fechar' }}</a>{% endif %}
+  </div>
+</div>
+<div class="rdf-barra">
+  {{ m.dianav('/rdf/producao', ('&nave=' ~ nave) if nave else '') }}
+  <div class="seg" role="group" aria-label="Nave">
+    {% for nv in NAVES %}<a href="/rdf/producao?dia={{ r.dia }}&nave={{ nv }}" class="{{ 'on' if nave == nv }}">{{ NOMES_AREA[nv] }}</a>{% endfor %}
+    <a href="/rdf/producao?dia={{ r.dia }}" class="{{ 'on' if not nave }}">Todas</a>
+  </div>
+</div>
+{% if ajuste %}<p class="rdf-aviso">Depois do fechamento o Plannix mudou: hoje o PPC deste dia seria {{ m.pct(ajuste.ppc) }} ({{ ajuste.no_prazo }} de {{ ajuste.prog }}). O retrato abaixo é o que foi fechado.</p>{% endif %}
+{% if r.ref and r.ref.mudou %}<p class="nota" style="margin:-6px 0 10px">A programação foi revisada depois do início do turno ({{ r.ref.vig }}). O RDF mede contra a que valia às {{ '%02d' % 6 }}h; as causas lançadas aqui também valem no programado x realizado.</p>{% endif %}
+
+<section class="rdf-kpis" aria-label="Indicadores do dia">
+  <div class="rdf-kpi {{ m.classe(r.kpi.ppc) }}"><div class="n">PPC concretagem (peças)</div><b>{% if r.em_andamento %}{{ r.kpi.no_prazo }} de {{ r.kpi.prog }}{% else %}{{ m.pct(r.kpi.ppc) }}{% endif %}</b>
+    <div class="d">{% if r.em_andamento %}em andamento{% else %}{{ r.kpi.no_prazo }} de {{ r.kpi.prog }} peças programadas{% endif %}</div></div>
+  <div class="rdf-kpi {{ m.classe(r.kpi.ppc_vol) }}"><div class="n">PPC concretagem (m³)</div><b>{{ m.pct(r.kpi.ppc_vol) }}</b>
+    <div class="d">{{ m.num(r.kpi.vprazo, 3) }} de {{ m.num(r.kpi.vprog, 3) }} m³</div></div>
+  <div class="rdf-kpi"><div class="n">Volume concretado no dia</div><b>{{ m.num(r.kpi.v_dia, 2) }} m³</b>
+    <div class="d">{{ m.num(r.kpi.v_fora, 2) }} m³ fora do programa</div></div>
+  <div class="rdf-kpi {{ 'ruim' if r.kpi.sem_causa else '' }}"><div class="n">Não cumpridas</div><b>{{ r.kpi.nao }}</b>
+    <div class="d">{% if r.kpi.nao %}{{ r.kpi.sem_causa }} sem causa confirmada{% else %}nenhuma{% endif %}</div></div>
+  {% set mins = namespace(t=0, n=0) %}{% for a, o in r.ocorrencias.items() %}{% if o.parada_min %}{% set mins.t = mins.t + (o.parada_min|int) %}{% set mins.n = mins.n + 1 %}{% endif %}{% endfor %}
+  <div class="rdf-kpi"><div class="n">Paradas de equipamento</div><b>{{ mins.t }} min</b><div class="d">{% if mins.n %}lançadas no fechamento{% else %}nenhuma lançada{% endif %}</div></div>
+  <div class="rdf-kpi {{ 'ruim' if r.rejeicoes_dia }}"><div class="n">Rejeições da qualidade no dia</div><b>{{ r.rejeicoes_dia|length }}</b><div class="d">peças desta seleção</div></div>
+</section>
+
+<section class="rdf-caixa" aria-label="Cadeia das peças">
+  <header><h2>Cadeia das peças programadas para hoje</h2><span class="meta">PPC de cada etapa: bip no Plannix até o prazo em relação ao dia da concretagem</span></header>
+  <div class="rdf-etapas">
+    {% for e in r.etapas %}
+    <div><div class="n">{{ e.nome }} · D{{ '%+d' % e.off if e.off else '' }}</div>
+      <b class="{% if e.ppc is not none %}{{ 'st-ok' if e.ppc >= 0.9 else 'st-atr' if e.ppc >= 0.75 else 'st-nao' }}{% endif %}">{% if e.sd %}sem dado{% elif e.n == 0 %}-{% elif e.andamento %}{{ e.ok }} de {{ e.n }}{% else %}{{ m.pct(e.ppc) }}{% endif %}</b>
+      <div class="d">{% if e.sd %}chega com a leitura dos bips{% elif e.andamento %}prazo {{ e.prazo }} · em andamento{% else %}prazo {{ e.prazo }}{% if e.atraso %} · {{ e.atraso }} atrasada{{ 's' if e.atraso > 1 }}{% endif %}{% if e.falta %} · {{ e.falta }} sem bip{% endif %}{% endif %}</div></div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="rdf-caixa" aria-label="Programado x realizado">
+  <header><h2>Programado × realizado</h2><span class="meta">etapas pelo bip do Plannix · causa sugerida pelo app e confirmada pela Produção ou PCP</span></header>
+  <div class="rdf-rol"><table class="rdf-t">
+    <thead><tr><th>Peça</th><th>Obra · tipo</th>{% if not nave %}<th>Nave</th>{% endif %}<th>Fôrma</th><th class="n">m³</th>
+      <th title="Corte e dobra · Armação · Fôrma · Concretagem · Acabamento · Liberação">Cadeia</th><th>Situação</th><th>Causa</th><th>Ação · responsável</th></tr></thead>
+    <tbody>
+    {% for x in r.linhas %}
+      <tr class="{{ 'fraco' if x.feito and not x.causa }}">
+        <td><strong>{{ x.peca }}</strong>{% if x.qtd > 1 %} ×{{ x.qtd }}{% endif %}<span class="cod">{{ x.codigo or 'lote sem código' }}{% if x.troca %} · trocada pela {{ x.troca }}{% endif %}</span></td>
+        <td>{{ x.obra }}<span class="cod">{{ x.produto }}</span></td>
+        {% if not nave %}<td>{{ x.nave or '-' }}</td>{% endif %}
+        <td>{{ x.forma }}</td>
+        <td class="n">{{ m.num(x.m3, 3) }}</td>
+        <td>{% if x.cadeia %}<span class="cad">{% for et, nome, off in CADEIA %}{% set c = x.cadeia.get(et) %}<i class="{{ c.st }}" title="{{ nome }} (prazo {{ c.prazo }}): {{ {'ok':'no prazo','atraso':'atrasada','falta':'sem bip','aguarda':'aguardando','sd':'sem dado','conf':'feita, data a confirmar','na':'-'}[c.st] }}{% if c.quando %} · {{ c.quando }}{% endif %}{% if c.equipe %} · {{ c.equipe }}{% endif %}{% if c.fonte %} · {{ c.fonte }}{% endif %}"></i>{% endfor %}</span>{% else %}<span class="cod">sem código</span>{% endif %}</td>
+        <td class="{{ 'st-ok' if x.status == 'NO PRAZO' else 'st-and' if x.status in ('PENDENTE', 'DATA A CONFIRMAR') else 'st-atr' if x.status == 'COM ATRASO' else 'st-nao' }}">{{ x.situacao }}{% if x.equipe and x.feito %}<span class="cod">{{ x.equipe }}</span>{% endif %}</td>
+        <td>{% if x.causa %}<strong>{{ x.causa }}</strong>{% if x.detalhe %}<span class="cod">{{ x.detalhe }}</span>{% endif %}
+            {% elif x.sug_causa %}<span class="sug">sugerida: {{ x.sug_causa }}</span><span class="cod">{{ x.sug_detalhe }}</span>
+            {% elif not x.feito and x.status != 'PENDENTE' %}<span class="st-atr">sem causa</span>{% endif %}</td>
+        <td>{{ x.acao }}{% if x.resp %}<span class="cod">{{ x.resp }}</span>{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="9" style="color:var(--suave);padding:16px">Nada programado para {{ r.nave_txt|lower }} neste dia.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <div class="corpo leg" aria-label="Legenda da cadeia">
+    <span><i style="background:#2e7d32"></i>no prazo</span><span><i style="background:#e0a100"></i>atrasada</span>
+    <span><i style="background:#c62828"></i>sem bip no prazo</span><span><i style="border:2px solid #9aa3af"></i>aguardando o prazo</span>
+    <span><i style="border:2px dashed #c5cad3"></i>etapa ainda não lida do Plannix</span>
+    <span>ordem: corte e dobra · armação · fôrma · concretagem · acabamento · liberação</span>
+  </div>
+</section>
+
+{% if r.fora %}
+<section class="rdf-caixa" aria-label="Fora do programa">
+  <header><h2>Fora do programa</h2><span class="meta">concretadas no dia sem estar no programa: somam volume, não PPC</span></header>
+  <div class="rdf-rol"><table class="rdf-t">
+    <thead><tr><th>Peça</th><th>Obra · tipo</th>{% if not nave %}<th>Nave</th>{% endif %}<th>Fôrma (Plannix)</th><th class="n">m³</th><th>Motivo</th></tr></thead>
+    <tbody>{% for x in r.fora %}<tr><td><strong>{{ x.peca }}</strong><span class="cod">{{ x.codigo }}</span></td><td>{{ x.obra }}<span class="cod">{{ x.produto }}</span></td>
+      {% if not nave %}<td>{{ x.nave }}</td>{% endif %}<td>{{ x.forma or '-' }}</td><td class="n">{{ m.num(x.m3, 3) }}</td>
+      <td>{% if x.tipo == 'atrasada' %}<span class="st-atr">atrasada</span> · programada para {{ x.programada }}{% elif x.tipo == 'adiantada' %}adiantada · programada para {{ x.programada }}{% else %}não programada{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+
+<section class="rdf-caixa" aria-label="Ocorrências">
+  <header><h2>Ocorrências do dia</h2><span class="meta">lançadas pela Produção ou PCP no fechamento · material vem das baixas de Acessórios</span></header>
+  <div class="rdf-rol"><table class="rdf-t">
+    <thead><tr><th>Nave</th><th>Parada de equipamento</th><th class="n">Minutos</th><th>Faltas</th><th>Alugados</th><th>Observação</th></tr></thead>
+    <tbody>{% for a, o in r.ocorrencias.items() %}<tr><td>{{ NOMES_AREA[a] }}</td><td>{{ o.parada_equip or 'nenhuma' }}</td><td class="n">{{ o.parada_min or '-' }}</td>
+      <td>{{ o.faltas or '-' }}</td><td>{{ o.alugados or '-' }}</td><td>{{ o.obs or '' }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <div class="corpo" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;font-size:13px">
+    <div><b>Material retirado</b> · {% if r.material %}{% for x in r.material %}{{ x.nome }} ({{ m.num(x.qtd, 0) }} {{ x.un }}){{ ', ' if not loop.last }}{% endfor %}{% else %}nenhuma baixa{% endif %}</div>
+    <div><b>Rejeições no dia</b> · {% if r.rejeicoes_dia %}{% for x in r.rejeicoes_dia %}{{ x.peca }} ({{ x.etapa }}{{ ', liberada' if x.liberada }}){{ ', ' if not loop.last }}{% endfor %} · <a href="/qualidade">abrir Qualidade</a>{% else %}nenhuma{% endif %}</div>
+  </div>
+</section>
+{% if 'ARMACAO' not in r.lidas %}<p class="nota">Bips das etapas ainda não lidos do Plannix: corte e armação vêm da hora do “all data”; fôrma, acabamento e liberação aparecem quando o notebook rodar o etapas.sql.</p>{% endif %}
+<p class="nota">Gerado em {{ r.gerado }}. Bip e fichas continuam no Plannix; o app só lê.</p>
+</div>
+{% endblock %}

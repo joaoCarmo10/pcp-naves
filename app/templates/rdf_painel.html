@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% import "_rdf_macros.html" as m with context %}
+{% block titulo %}Painel de PPC | PCP Naves{% endblock %}
+{% block corpo %}
+<div class="rdf">
+{% include "_rdf_nav.html" %}
+<style>
+  table.pn td.c{text-align:center;font-variant-numeric:tabular-nums;font-size:13px;padding:6px 4px}
+  table.pn td.c a,table.pn td.c span{display:block;border-radius:6px;padding:6px 4px;text-decoration:none;color:var(--texto)}
+  table.pn td.c .bom{background:#e6f4ea;color:#1e6b2a}.pn .medio{background:#fff4d6;color:#7a4e00}.pn .ruim{background:#fdecea;color:#a3221b}
+  table.pn td.c .and{background:#eef3f9;color:#1f3a5f}.pn .vazio{color:#c5cad3}
+  table.pn td.c a:hover{outline:2px solid #1f3a5f}
+  .pareto div.l{display:grid;grid-template-columns:200px 1fr 120px;gap:10px;align-items:center;font-size:13px;margin:4px 0}
+  .pareto .b{background:#eef0f3;border-radius:3px;height:14px}
+  .pareto .b span{display:block;height:14px;border-radius:3px;background:#1f3a5f}
+</style>
+<div class="rdf-topo">
+  <div>
+    <h1>PPC por processo</h1>
+    <p class="sub" style="margin:2px 0 0">{{ p.titulo }} · todas as naves · clique na célula para abrir o RDF do dia</p>
+  </div>
+  <div class="rdf-acoes">
+    <a class="botao sec peq" href="/rdf/painel?semana={{ p.ant }}">‹ Semana anterior</a>
+    {% if prox_ok %}<a class="botao sec peq" href="/rdf/painel?semana={{ p.prox }}">Próxima semana ›</a>{% endif %}
+  </div>
+</div>
+
+<section class="rdf-caixa" aria-label="Processo por dia">
+  <header><h2>Processo × dia</h2>
+    <span class="leg" style="margin-left:auto"><span><i style="background:#e6f4ea"></i>≥ 90%</span><span><i style="background:#fff4d6"></i>75 a 89%</span><span><i style="background:#fdecea"></i>&lt; 75%</span><span><i style="background:#eef3f9"></i>em andamento</span></span></header>
+  <div class="rdf-rol"><table class="rdf-t pn">
+    <thead><tr><th>Processo · onde mede</th>{% for dd in p.dias %}<th class="n" style="text-align:center">{{ dd.txt }}</th>{% endfor %}<th class="n" style="text-align:center">Semana</th></tr></thead>
+    <tbody>
+    {% for l in p.linhas %}
+      <tr><td><strong>{{ l.nome }}</strong><span class="cod">{{ l.onde }}</span></td>
+        {% for dd in p.dias %}{% set c = l.dias.get(dd.iso) %}
+        <td class="c">{% if not c %}<span class="vazio">·</span>
+          {% else %}{% set cl = 'and' if c.andamento else m.classe(c.ppc)|trim %}
+          {% if c.link %}<a class="{{ cl }}" href="{{ c.link }}" title="{{ c.ok|round(1) }} de {{ c.n|round(1) }}">{% else %}<span class="{{ cl }}" title="{{ c.ok }} de {{ c.n }}">{% endif %}
+          {% if c.andamento %}{{ c.ok|round|int }}/{{ c.n|round|int }}{% else %}{{ m.pct(c.ppc, 0) }}{% endif %}
+          {% if c.link %}</a>{% else %}</span>{% endif %}{% endif %}</td>
+        {% endfor %}
+        <td class="c"><span class="{{ m.classe(l.ppc)|trim }}" style="font-weight:600">{{ m.pct(l.ppc, 1) }}</span></td></tr>
+    {% else %}<tr><td colspan="8" style="color:var(--suave)">Sem programa nesta semana.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  <div class="corpo nota" style="margin:0">Concretagem: peças no prazo ÷ programadas (programa de referência do dia). Armação das programadas e demais etapas: peças com bip no Plannix até o prazo da cadeia (corte D-2, armação D-1, fôrma D, acabamento D+1, liberação D+2). Etapas sem leitura dos bips não aparecem.</div>
+</section>
+
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:14px">
+<section class="rdf-caixa pareto" aria-label="Pareto de causas">
+  <header><h2>Pareto de causas</h2><span class="meta">peças de concretagem não cumpridas na semana</span></header>
+  <div class="corpo">
+    {% set mx = (p.pareto|map(attribute='n')|max) if p.pareto else 0 %}
+    {% for c in p.pareto %}<div class="l"><span>{{ c.causa }}</span><span class="b"><span style="width:{{ (100 * c.n / mx)|round(1) if mx else 0 }}%;{{ 'background:#c62828' if c.causa == 'Sem causa' }}"></span></span>
+      <span style="font-variant-numeric:tabular-nums">{{ c.n }} · {{ m.pct(c.acum, 0) }} <span class="cod" style="display:inline">{% for nv, n in c.naves|dictsort %}{{ nv }} {{ n }}{{ ' ' if not loop.last }}{% endfor %}</span></span></div>
+    {% else %}<p class="nota" style="margin:0">Nenhuma peça não cumprida na semana.</p>{% endfor %}
+  </div>
+</section>
+<section class="rdf-caixa" aria-label="Reincidentes">
+  <header><h2>Atrasadas concretadas na semana</h2><span class="meta">2 dias ou mais depois da primeira data programada{% if p.n_reinc > p.reincidentes|length %} · {{ p.reincidentes|length }} de {{ p.n_reinc }}{% endif %}</span></header>
+  <div class="rdf-rol"><table class="rdf-t"><thead><tr><th>Peça</th><th>1ª programação</th><th>Concretada</th><th class="n">Atraso</th><th>Fôrma (Plannix)</th></tr></thead>
+    <tbody>{% for x in p.reincidentes %}<tr><td><strong>{{ x.peca }}</strong><span class="cod">{{ x.codigo }}</span></td><td>{{ x.programada }}</td><td>{{ x.concretada }}</td><td class="n st-nao">{{ x.atraso }} dias</td><td>{{ x.forma or '-' }}</td></tr>
+    {% else %}<tr><td colspan="5" style="color:var(--suave)">Nenhuma.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+</div>
+<section class="rdf-kpis" aria-label="Outros indicadores">
+  <div class="rdf-kpi {{ m.classe(p.disciplina.pct) }}"><div class="n">Disciplina de bip</div><b>{{ m.pct(p.disciplina.pct) }}</b><div class="d">{{ p.disciplina.mesmo }} de {{ p.disciplina.n }} bips registrados no mesmo turno da etapa</div></div>
+</section>
+<p class="nota">Custo, valor agregado e produtividade (HH/m³, kg/HH) entram na próxima etapa, depois de validar homens × horas dos bips e os parâmetros de custo.</p>
+</div>
+{% endblock %}

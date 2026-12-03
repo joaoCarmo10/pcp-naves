@@ -1,0 +1,29 @@
+{%- macro pct(v) %}{% if v is none %}-{% else %}{{ '%.1f' | format(v * 100) | replace('.', ',') }}%{% endif %}{% endmacro -%}
+{%- macro num(v, c=2) %}{% if v is none %}-{% else %}{{ '{:,.{}f}'.format(v, c).replace(',', 'X').replace('.', ',').replace('X', '.') }}{% endif %}{% endmacro -%}
+<h1>Relatório diário de fabricação · {{ r.nave_txt }}</h1>
+<p class="s">{{ r.dia_txt }}{% if r.ref %} · programa de referência: {{ r.ref.nome }} (publicada {{ r.ref.publicada }}){% endif %}{% if fech %} · fechado por {{ fech.fechado_por }} em {{ fech_em }}{% else %} · não fechado (gerado {{ r.gerado }}){% endif %}</p>
+<table>
+<tr>
+<td><span class="s">PPC concretagem (peças)</span><br><span class="k">{{ pct(r.kpi.ppc) }}</span><br><span class="s">{{ r.kpi.no_prazo }} de {{ r.kpi.prog }}</span></td>
+<td><span class="s">PPC concretagem (m³)</span><br><span class="k">{{ pct(r.kpi.ppc_vol) }}</span><br><span class="s">{{ num(r.kpi.vprazo, 3) }} de {{ num(r.kpi.vprog, 3) }} m³</span></td>
+<td><span class="s">Volume concretado no dia</span><br><span class="k">{{ num(r.kpi.v_dia, 2) }} m³</span><br><span class="s">{{ num(r.kpi.v_fora, 2) }} m³ fora do programa</span></td>
+<td><span class="s">Não cumpridas</span><br><span class="k">{{ r.kpi.nao }}</span><br><span class="s">{{ r.kpi.sem_causa }} sem causa</span></td>
+{% for e in r.etapas if e.etapa != 'CONCRETAGEM' %}<td><span class="s">{{ e.nome }}</span><br><span class="k">{% if e.sd %}-{% elif e.andamento %}{{ e.ok }}/{{ e.n }}{% else %}{{ pct(e.ppc) }}{% endif %}</span></td>{% endfor %}
+</tr>
+</table>
+<h2>Programado × realizado</h2>
+<table>
+<tr><th>Peça</th><th>Código</th><th>Obra</th><th>Tipo</th>{% if not r.nave %}<th>Nave</th>{% endif %}<th>Fôrma</th><th>m³</th><th>Situação</th><th>Causa</th><th>Detalhe</th><th>Ação</th><th>Resp.</th></tr>
+{% for x in r.linhas %}<tr><td>{{ x.peca }}{% if x.qtd > 1 %} ×{{ x.qtd }}{% endif %}</td><td>{{ x.codigo or 'lote' }}</td><td>{{ x.obra }}</td><td>{{ x.produto }}</td>{% if not r.nave %}<td>{{ x.nave }}</td>{% endif %}<td>{{ x.forma }}</td><td>{{ num(x.m3, 3) }}</td>
+<td{% if not x.feito %} class="r"{% endif %}>{{ x.situacao }}</td><td>{{ x.causa }}</td><td>{{ x.detalhe }}</td><td>{{ x.acao }}</td><td>{{ x.resp }}</td></tr>{% endfor %}
+</table>
+{% if r.fora %}<h2>Fora do programa (soma volume, não PPC)</h2>
+<table><tr><th>Peça</th><th>Código</th><th>Obra</th><th>m³</th><th>Motivo</th></tr>
+{% for x in r.fora %}<tr><td>{{ x.peca }}</td><td>{{ x.codigo }}</td><td>{{ x.obra }}</td><td>{{ num(x.m3, 3) }}</td><td>{{ x.tipo }}{% if x.programada %} (programada {{ x.programada }}){% endif %}</td></tr>{% endfor %}
+</table>{% endif %}
+<h2>Ocorrências</h2>
+<table><tr><th>Nave</th><th>Parada de equipamento</th><th>Minutos</th><th>Faltas</th><th>Alugados</th><th>Observação</th></tr>
+{% for a, o in r.ocorrencias.items() %}<tr><td>{{ a }}</td><td>{{ o.parada_equip or 'nenhuma' }}</td><td>{{ o.parada_min or '-' }}</td><td>{{ o.faltas or '-' }}</td><td>{{ o.alugados or '-' }}</td><td>{{ o.obs or '' }}</td></tr>{% endfor %}
+</table>
+<p class="s">Material retirado: {% if r.material %}{% for x in r.material %}{{ x.nome }} ({{ num(x.qtd, 0) }} {{ x.un }}){{ ', ' if not loop.last }}{% endfor %}{% else %}nenhuma baixa{% endif %} · Rejeições no dia: {{ r.rejeicoes_dia|length }}</p>
+<p class="s">PCP Naves · bips e fichas do Plannix, causas e ocorrências lançadas pela Produção ou PCP.</p>

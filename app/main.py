@@ -135,7 +135,7 @@ async def contato_do_pc(request: Request, call_next):
     """Toda chamada aceita do PC da fábrica (Plannix, Autodoc, pranchas) conta como contato, mesmo quando os dados não
     mudaram. Guarda também a hora do relógio do notebook (cabeçalho X-PC-Hora), quando o script manda."""
     resp = await call_next(request)
-    if request.url.path.startswith(("/api/plannix", "/api/autodoc", "/api/complementos", "/api/email", "/api/aco", "/api/montagem", "/api/qualidade")) and resp.status_code < 400:
+    if request.url.path.startswith(("/api/plannix", "/api/autodoc", "/api/complementos", "/api/email", "/api/aco", "/api/montagem", "/api/qualidade", "/api/etapas")) and resp.status_code < 400:
         try:
             with SessionLocal() as db:
                 _cfg_grava(db, "pc_contato", datetime.now(plannix.BAHIA).replace(tzinfo=None).isoformat(timespec="seconds"))
@@ -157,7 +157,7 @@ async def exige_login(request: Request, call_next):
     request.state.usuario = None
     request.state.niveis = {m: 2 for m in acesso.MODULOS}
     request.state.nivel_pagina = 2
-    if not SENHA or caminho.startswith(("/static", "/login", "/saude", "/armador/", "/api/plannix", "/api/autodoc", "/api/complementos", "/api/email", "/api/aco", "/api/montagem", "/api/qualidade")):
+    if not SENHA or caminho.startswith(("/static", "/login", "/saude", "/armador/", "/api/plannix", "/api/autodoc", "/api/complementos", "/api/email", "/api/aco", "/api/montagem", "/api/qualidade", "/api/etapas")):
         return await call_next(request)
     quer_json = "application/json" in request.headers.get("content-type", "") or request.headers.get("accept", "").startswith("application/json")
     with SessionLocal() as db:
@@ -320,6 +320,7 @@ def importar_form(request: Request, db: Session = Depends(get_db)):
         "compl": json.loads(_cfg(db, "complementos_banco") or "null"), "compl_tipos": fch.resumo_tipos(db),
         "aco_b": json.loads(_cfg(db, "aco_banco") or "null"), "mont_b": json.loads(_cfg(db, "montagem_banco") or "null"), "mont_erro": json.loads(_cfg(db, "montagem_erro") or "null"),
         "qual_b": json.loads(_cfg(db, "qualidade_banco") or "null"), "qual_erro": json.loads(_cfg(db, "qualidade_erro") or "null"), "aco_erro": json.loads(_cfg(db, "aco_erro") or "null"),
+        "etp_b": json.loads(_cfg(db, "etapas_banco") or "null"), "etp_erro": json.loads(_cfg(db, "etapas_erro") or "null"),
                                                            "base": ultima_base(db)})
 
 
@@ -694,12 +695,31 @@ def email_pendente(request: Request, db: Session = Depends(get_db)):
         return JSONResponse({"ok": False, "erro": "Token inválido. Gere um novo em Importar dados."}, status_code=401)
     p = sm.pendente(db)
     if not p:
-        return {"ok": True, "enviar": False}
+        return _rdf_email_pendente(db)
     m = sm.montar_email(db, tpl.env, p["teste"])
     c = sm.config(db)
     c["aguardando"] = {"id": sm.novo_id(), **p, "assunto": m["assunto"]}
     sm.gravar_config(db, c)
     return {"ok": True, "enviar": True, "id": c["aguardando"]["id"], "para": p["para"], **m}
+
+
+def _rdf_email_pendente(db: Session) -> dict:
+    """RDF fechado com envio pedido: o notebook manda pelo Outlook, com o PDF anexo."""
+    import base64
+    from . import rdf
+    x = rdf.email_pendente(db)
+    para = _rdf_email_para(db)
+    if not x or not para:
+        return {"ok": True, "enviar": False}
+    r = x.retrato or {}
+    ident = "rdf-" + secrets.token_hex(6)
+    e = x.envio or {}
+    x.envio = {**e, "aguardando": ident, "tentativas": int(e.get("tentativas") or 0) + 1}
+    db.commit()
+    html = tpl.env.get_template("rdf_email.html").render(r=r, fechado_por=x.fechado_por, fech_em=rdf.f_dh(rdf.local(x.fechado_em)))
+    nome = rdf.NOMES_AREA.get(x.area, x.area)
+    return {"ok": True, "enviar": True, "id": ident, "para": para, "assunto": f"RDF {nome} · {x.dia:%d/%m/%Y} · PCP Naves",
+            "html": html, "anexo": base64.b64encode(_rdf_pdf(db, x.dia, x.area)).decode(), "anexo_nome": f"RDF_{x.area}_{x.dia:%d-%m-%Y}.pdf"}
 
 
 @app.post("/api/email/enviado")
@@ -712,6 +732,11 @@ async def email_enviado(request: Request, db: Session = Depends(get_db)):
     if request.headers.get("content-encoding", "") == "gzip":
         corpo = gzip.decompress(corpo)
     j = json.loads(corpo or b"{}")
+    if str(j.get("id") or "").startswith("rdf-"):
+        from . import rdf
+        if rdf.email_enviado(db, str(j["id"]), bool(j.get("ok")), str(j.get("erro") or "")):
+            return {"ok": True}
+        return JSONResponse({"ok": False, "erro": "Envio desconhecido."}, status_code=400)
     c = sm.config(db)
     ag = c.get("aguardando") or {}
     if j.get("id") != ag.get("id"):
@@ -1492,6 +1517,32 @@ async def qualidade_automatica(request: Request, db: Session = Depends(get_db)):
 @app.post("/api/qualidade/erro")
 async def qualidade_erro(request: Request, db: Session = Depends(get_db)):
     return await _erro_consulta(request, db, "qualidade_erro")
+
+
+@app.post("/api/etapas")
+async def etapas_automatica(request: Request, db: Session = Depends(get_db)):
+    """Bips das etapas da fábrica (RDF), lidos do banco do Plannix pelo notebook (etapas.sql)."""
+    import gzip
+    from . import rdf
+    if not _token_pc_ok(request, db):
+        return JSONResponse({"ok": False, "erro": "Token inválido. Gere um novo em Importar dados."}, status_code=401)
+    conteudo = await request.body()
+    if request.headers.get("content-encoding", "") == "gzip":
+        conteudo = gzip.decompress(conteudo)
+    try:
+        r = rdf.importar_etapas(db, conteudo)
+    except Exception as e:
+        db.rollback()
+        return JSONResponse({"ok": False, "erro": str(e)[:300]}, status_code=400 if isinstance(e, ValueError) else 500)
+    _cfg_grava(db, "etapas_banco", json.dumps({"quando": datetime.now(plannix.BAHIA).strftime("%d/%m/%Y %H:%M"), **r}, ensure_ascii=False))
+    _cfg_grava(db, "etapas_erro", "")
+    db.commit()
+    return {"ok": True, "bips": r["bips"], "pecas": r["pecas"], "equipes": r["equipes"]}
+
+
+@app.post("/api/etapas/erro")
+async def etapas_erro(request: Request, db: Session = Depends(get_db)):
+    return await _erro_consulta(request, db, "etapas_erro")
 
 
 @app.post("/api/montagem/erro")
@@ -2898,3 +2949,197 @@ def cadastro_excluir(request: Request, cid: int, db: Session = Depends(get_db)):
     db.commit()
     _flash(request, f"Cadastro de {c.peca} excluído.")
     return RedirectResponse(_pecas_url(db.get(Obra, oid)), status_code=303)
+
+
+# ======================================================== RDF (relatório diário de fabricação)
+def _rdf_nav(d: date, nave: str = "") -> dict:
+    from . import rdf
+    ant = d - timedelta(days=1)
+    ant = ant - timedelta(days=1) if ant.weekday() == 6 else ant
+    prox = d + timedelta(days=1)
+    prox = prox + timedelta(days=1) if prox.weekday() == 6 else prox
+    return {"d": d, "nave": nave, "ant": ant.isoformat(), "prox": prox.isoformat() if prox <= rdf.hoje_prod() else "",
+            "hoje": rdf.hoje_prod().isoformat(), "NAVES": rdf.NAVES, "NOMES_AREA": rdf.NOMES_AREA, "CADEIA": rdf.CADEIA}
+
+
+def _rdf_email_para(db: Session) -> list[str]:
+    try:
+        return json.loads(_cfg(db, "rdf_email") or "{}").get("para", [])
+    except ValueError:
+        return []
+
+
+@app.get("/rdf")
+def rdf_inicio():
+    return RedirectResponse("/rdf/producao", status_code=303)
+
+
+@app.get("/rdf/producao", response_class=HTMLResponse)
+def rdf_producao(request: Request, dia: str | None = None, nave: str = "", db: Session = Depends(get_db)):
+    from . import rdf
+    d = _data(dia) or rdf.ultimo_dia()
+    nave = nave if nave in rdf.NAVES else ""
+    x = rdf.rdf_dia(db, d, nave) if nave else None
+    ajuste = None
+    if x and x.fechado_em and x.retrato:
+        r = x.retrato
+        vivo = rdf.producao(db, d, nave)
+        a, b = (r.get("kpi") or {}).get("ppc"), vivo["kpi"]["ppc"]
+        if a != b or r["kpi"].get("no_prazo") != vivo["kpi"]["no_prazo"]:
+            ajuste = {"ppc": b, "no_prazo": vivo["kpi"]["no_prazo"], "prog": vivo["kpi"]["prog"]}
+    else:
+        r = rdf.producao(db, d, nave)
+    return tpl.TemplateResponse(request, "rdf_producao.html", {"r": r, "fech": x if x and x.fechado_em else None,
+                                                                "fech_em": rdf.f_dh(rdf.local(x.fechado_em)) if x and x.fechado_em else "",
+                                                                "ajuste": ajuste, "aba": "producao", **_rdf_nav(d, nave)})
+
+
+@app.get("/rdf/fechamento", response_class=HTMLResponse)
+def rdf_fechamento(request: Request, dia: str | None = None, nave: str = "", db: Session = Depends(get_db)):
+    from . import rdf
+    abertos = rdf.dias_abertos(db)
+    d = _data(dia)
+    if not d or nave not in rdf.NAVES:
+        alvo = next((a for a in abertos if not a["fechado"] and a["sem_causa"]), None) or next((a for a in abertos if not a["fechado"]), None)
+        if alvo:
+            return RedirectResponse(f"/rdf/fechamento?dia={alvo['dia']}&nave={alvo['nave']}", status_code=303)
+        d, nave = d or rdf.ultimo_dia(), nave if nave in rdf.NAVES else "N1"
+    x = rdf.rdf_dia(db, d, nave)
+    r = x.retrato if x and x.fechado_em and x.retrato else rdf.producao(db, d, nave)
+    return tpl.TemplateResponse(request, "rdf_fechamento.html", {
+        "r": r, "abertos": abertos, "fech": x if x and x.fechado_em else None, "rd": x,
+        "fech_em": rdf.f_dh(rdf.local(x.fechado_em)) if x and x.fechado_em else "", "oc": (x.ocorrencias or {}) if x else {},
+        "pend": rdf.pendencias_fechamento(r), "para": "; ".join(_rdf_email_para(db)), "aba": "fechamento",
+        "andamento": d >= rdf.hoje_prod(), **_rdf_nav(d, nave)})
+
+
+def _json_erro(e: Exception):
+    return JSONResponse({"ok": False, "erro": str(e)[:400]}, status_code=400)
+
+
+@app.post("/rdf/justificar")
+def rdf_justificar(dados: dict = Body(...), db: Session = Depends(get_db)):
+    from . import rdf
+    try:
+        itens = dados.get("itens") if isinstance(dados.get("itens"), list) else [dados]
+        n = 0
+        for it in itens:
+            rdf.justificar(db, int(it.get("item_id") or 0), it)
+            n += 1
+    except (ValueError, TypeError) as e:
+        db.rollback()
+        return _json_erro(e)
+    return {"ok": True, "n": n}
+
+
+@app.post("/rdf/ocorrencias")
+def rdf_ocorrencias(request: Request, dados: dict = Body(...), db: Session = Depends(get_db)):
+    from . import rdf
+    d = _data(dados.get("dia"))
+    area = str(dados.get("area") or "")
+    if not d or area not in rdf.NAVES + [rdf.ARM]:
+        return _json_erro(ValueError("Dia ou área inválidos."))
+    try:
+        rdf.gravar_ocorrencias(db, d, area, dados, _quem(request))
+    except ValueError as e:
+        db.rollback()
+        return _json_erro(e)
+    return {"ok": True}
+
+
+@app.post("/rdf/fechar")
+def rdf_fechar(request: Request, dados: dict = Body(...), db: Session = Depends(get_db)):
+    from . import rdf
+    d = _data(dados.get("dia"))
+    area = str(dados.get("area") or "")
+    if not d or area not in rdf.NAVES + [rdf.ARM]:
+        return _json_erro(ValueError("Dia ou área inválidos."))
+    try:
+        if area == rdf.ARM:
+            rdf.fechar_armacao(db, d, _quem(request))
+        else:
+            rdf.fechar(db, d, area, _quem(request), bool(dados.get("enviar")) and bool(_rdf_email_para(db)))
+    except ValueError as e:
+        db.rollback()
+        return _json_erro(e)
+    return {"ok": True}
+
+
+@app.post("/rdf/reabrir")
+def rdf_reabrir(request: Request, dados: dict = Body(...), db: Session = Depends(get_db)):
+    from . import rdf
+    d = _data(dados.get("dia"))
+    area = str(dados.get("area") or "")
+    if not d or area not in rdf.NAVES + [rdf.ARM]:
+        return _json_erro(ValueError("Dia ou área inválidos."))
+    rdf.reabrir(db, d, area, _quem(request))
+    return {"ok": True}
+
+
+@app.post("/rdf/email")
+def rdf_email_config(dados: dict = Body(...), db: Session = Depends(get_db)):
+    from . import semana as sm
+    para = sm.enderecos(str(dados.get("para") or ""))
+    _cfg_grava(db, "rdf_email", json.dumps({"para": para}, ensure_ascii=False))
+    db.commit()
+    return {"ok": True, "para": para}
+
+
+@app.post("/rdf/reenviar")
+def rdf_reenviar(dados: dict = Body(...), db: Session = Depends(get_db)):
+    from . import rdf
+    d = _data(dados.get("dia"))
+    x = rdf.rdf_dia(db, d, str(dados.get("area") or "")) if d else None
+    if not x or not x.fechado_em:
+        return _json_erro(ValueError("Só dá para enviar um dia fechado."))
+    if not _rdf_email_para(db):
+        return _json_erro(ValueError("Cadastre os destinatários do e-mail."))
+    x.envio = {"pedido": rdf.agora().isoformat(timespec="minutes")}
+    db.commit()
+    return {"ok": True}
+
+
+@app.get("/rdf/armacao", response_class=HTMLResponse)
+def rdf_armacao(request: Request, dia: str | None = None, db: Session = Depends(get_db)):
+    from . import rdf
+    d = _data(dia) or rdf.ultimo_dia()
+    x = rdf.rdf_dia(db, d, rdf.ARM)
+    a = x.retrato if x and x.fechado_em and x.retrato else rdf.armacao(db, d)
+    return tpl.TemplateResponse(request, "rdf_armacao.html", {"a": a, "fech": x if x and x.fechado_em else None,
+                                                              "fech_em": rdf.f_dh(rdf.local(x.fechado_em)) if x and x.fechado_em else "",
+                                                              "oc": (x.ocorrencias or {}) if x else {}, "aba": "armacao", **_rdf_nav(d)})
+
+
+@app.get("/rdf/qualidade", response_class=HTMLResponse)
+def rdf_qualidade(request: Request, dia: str | None = None, db: Session = Depends(get_db)):
+    from . import rdf
+    d = _data(dia) or rdf.ultimo_dia()
+    return tpl.TemplateResponse(request, "rdf_qualidade.html", {"q": rdf.qualidade(db, d), "aba": "qualidade", **_rdf_nav(d)})
+
+
+@app.get("/rdf/painel", response_class=HTMLResponse)
+def rdf_painel(request: Request, semana: str | None = None, db: Session = Depends(get_db)):
+    from . import rdf
+    s = _data(semana) or rdf.ultimo_dia()
+    seg = rdf.segunda(s)
+    pn = rdf.painel(db, seg)
+    return tpl.TemplateResponse(request, "rdf_painel.html", {"p": pn, "aba": "painel",
+                                                             "prox_ok": date.fromisoformat(pn["prox"]) <= rdf.hoje_prod(), **_rdf_nav(seg)})
+
+
+def _rdf_pdf(db: Session, d: date, nave: str) -> bytes:
+    from . import rdf
+    x = rdf.rdf_dia(db, d, nave) if nave else None
+    r = x.retrato if x and x.fechado_em and x.retrato else rdf.producao(db, d, nave)
+    html = tpl.env.get_template("rdf_pdf.html").render(r=r, fech=x if x and x.fechado_em else None, CADEIA=rdf.CADEIA,
+                                                       fech_em=rdf.f_dh(rdf.local(x.fechado_em)) if x and x.fechado_em else "")
+    return rdf.pdf(html)
+
+
+@app.get("/rdf/pdf")
+def rdf_pdf(dia: str | None = None, nave: str = "", db: Session = Depends(get_db)):
+    from . import rdf
+    d = _data(dia) or rdf.ultimo_dia()
+    nave = nave if nave in rdf.NAVES else ""
+    nome = f"RDF_{nave or 'naves'}_{d:%d-%m-%Y}.pdf"
+    return Response(_rdf_pdf(db, d, nave), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{nome}"'})

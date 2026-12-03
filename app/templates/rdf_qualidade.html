@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% import "_rdf_macros.html" as m with context %}
+{% block titulo %}RDF Qualidade {{ d.strftime('%d/%m') }} | PCP Naves{% endblock %}
+{% block corpo %}
+<div class="rdf">
+{% include "_rdf_nav.html" %}
+<div class="rdf-topo">
+  <div>
+    <h1>RDF · Qualidade</h1>
+    <p class="sub" style="margin:2px 0 0">{{ q.dia_txt }} · fichas de verificação do Plannix, rejeições e liberação das peças</p>
+  </div>
+  <div class="rdf-acoes"><a class="botao sec peq" href="/qualidade">Abrir o módulo Qualidade</a></div>
+</div>
+<div class="rdf-barra">{{ m.dianav('/rdf/qualidade') }}</div>
+{% if not q.tem_verif %}<p class="rdf-aviso">A liberação das peças vem da verificação do acabamento no Plannix, que chega com a leitura dos bips (etapas.sql). Até lá, esta tela mostra só as rejeições.</p>{% endif %}
+
+<section class="rdf-kpis" aria-label="Indicadores da qualidade">
+  <div class="rdf-kpi {{ m.classe(q.kpi.ppc) }}"><div class="n">PPC liberação (D+2)</div><b>{{ m.pct(q.kpi.ppc) }}</b>
+    <div class="d">{{ q.kpi.lib }} de {{ q.kpi.conc }} concretadas em {{ q.alvo }} com acabamento liberado até hoje</div></div>
+  <div class="rdf-kpi"><div class="n">Verificações no dia</div><b>{{ q.kpi.fichas }}</b><div class="d">liberadas ou recusadas no Plannix</div></div>
+  <div class="rdf-kpi {{ 'ruim' if q.kpi.nc_abertas }}"><div class="n">Peças com rejeição em aberto</div><b>{{ q.kpi.nc_abertas }}</b><div class="d">todas as obras ativas</div></div>
+  <div class="rdf-kpi"><div class="n">Tempo até liberar</div><b>{% if q.kpi.tempo is none %}-{% else %}{{ m.num(q.kpi.tempo, 1) }} dias{% endif %}</b><div class="d">da concretagem à liberação, últimos 14 dias</div></div>
+</section>
+
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:14px">
+<section class="rdf-caixa" aria-label="Verificações por etapa">
+  <header><h2>Verificações do dia por etapa</h2></header>
+  <table class="rdf-t"><thead><tr><th>Etapa</th><th class="n">Liberadas</th><th class="n">Recusadas</th><th class="n">Outras</th></tr></thead>
+    <tbody>{% for f in q.fichas %}<tr><td>{{ f.etapa }}</td><td class="n">{{ f.liberadas }}</td><td class="n {{ 'st-nao' if f.recusadas }}">{{ f.recusadas }}</td><td class="n">{{ f.outras }}</td></tr>
+    {% else %}<tr><td colspan="4" style="color:var(--suave)">{% if q.tem_verif %}Nenhuma verificação registrada no dia.{% else %}Chega com a leitura dos bips.{% endif %}</td></tr>{% endfor %}</tbody></table>
+</section>
+<section class="rdf-caixa" aria-label="Rejeições do dia">
+  <header><h2>Rejeições do dia</h2><span class="meta">do módulo Qualidade (Plannix)</span></header>
+  <div class="rdf-rol"><table class="rdf-t"><thead><tr><th>Peça</th><th>Etapa</th><th>Item / observação</th><th>Situação</th></tr></thead>
+    <tbody>{% for x in q.rejeicoes %}<tr><td><a href="/qualidade?busca={{ x.codigo }}"><strong>{{ x.peca }}</strong></a><span class="cod">{{ x.codigo }}</span></td><td>{{ x.etapa }}</td>
+      <td>{{ x.item or '-' }}{% if x.obs %}<span class="cod">{{ x.obs }}</span>{% endif %}</td><td class="{{ 'st-ok' if x.liberada else 'st-nao' }}">{{ 'liberada' if x.liberada else 'em aberto' }}{% if x.status %}<span class="cod">{{ x.status }}</span>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="4" style="color:var(--suave)">Nenhuma rejeição no dia.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+</div>
+
+<section class="rdf-caixa" aria-label="Esperando liberação">
+  <header><h2>Concretadas esperando liberação</h2><span class="meta">últimos 14 dias · prende o pátio e a expedição{% if q.n_esperando > q.esperando|length %} · mostrando {{ q.esperando|length }} de {{ q.n_esperando }}{% endif %}</span></header>
+  <div class="rdf-rol" style="max-height:420px;overflow:auto"><table class="rdf-t"><thead><tr><th>Peça</th><th>Nave</th><th>Concretada</th><th class="n">Espera (dias)</th><th>Pendência</th></tr></thead>
+    <tbody>{% for x in q.esperando %}<tr><td><strong>{{ x.peca }}</strong><span class="cod">{{ x.codigo }}</span></td><td>{{ x.nave or '-' }}</td><td>{{ x.concretada }}</td>
+      <td class="n {{ 'st-nao' if x.espera >= 3 }}">{{ x.espera }}</td><td>{{ x.pendencia }}</td></tr>
+    {% else %}<tr><td colspan="5" style="color:var(--suave)">{% if q.tem_verif %}Nenhuma peça esperando.{% else %}Chega com a leitura dos bips.{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+</section>
+<p class="nota">Liberação = verificação do acabamento liberada no Plannix. As fichas continuam sendo preenchidas no Plannix pelo verificador.</p>
+</div>
+{% endblock %}

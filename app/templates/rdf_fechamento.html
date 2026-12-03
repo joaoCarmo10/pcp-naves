@@ -1,0 +1,199 @@
+{% extends "base.html" %}
+{% import "_rdf_macros.html" as m with context %}
+{% block titulo %}Fechamento do dia | PCP Naves{% endblock %}
+{% block corpo %}
+{% set ed = request.state.nivel_pagina is not defined or request.state.nivel_pagina >= 2 %}
+{% set aberto = not fech and not andamento and ed %}
+<div class="rdf">
+{% include "_rdf_nav.html" %}
+<style>
+  .fx-dias{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin:0 0 14px}
+  .fx-dia{display:block;background:#fff;border:1px solid var(--linha);border-radius:10px;padding:8px 12px;color:var(--texto);text-decoration:none}
+  .fx-dia:hover{border-color:#9aa3af;text-decoration:none}
+  .fx-dia.on{border:2px solid #1f3a5f;padding:7px 11px}
+  .fx-dia .t{font-size:12px;color:var(--suave)}
+  .fx-dia b{display:block;font-size:15px;font-weight:600;margin-top:2px}
+  .fx-salvo{font-size:11px;color:#2e7d32;white-space:nowrap}
+  tr.sug-pend td{background:#f5f9ff}
+  tr.sem td{background:#fffbf0}
+  .fx-rodape{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;margin:4px 0 12px}
+  .fx-rodape .msg{font-size:13px;color:#7a4e00}
+  .fx-oc{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+  .fx-oc label{font-size:12px;color:var(--suave);display:flex;flex-direction:column;gap:3px}
+  .fx-oc input{font-size:13px}
+</style>
+<div class="rdf-topo">
+  <div>
+    <h1>Fechamento do dia</h1>
+    <p class="sub" style="margin:2px 0 0">A Produção ou o PCP confirma a causa do que não saiu e lança as ocorrências de cada nave. Bip e fichas continuam no Plannix.</p>
+  </div>
+</div>
+
+{% set abertos_l = abertos|rejectattr('fechado')|list %}
+{% set fechados_l = abertos|selectattr('fechado')|list %}
+<section class="fx-dias" aria-label="Dias em aberto">
+  {% for a in abertos_l %}
+  <a class="fx-dia {{ 'on' if a.dia == r.dia and a.nave == nave }}" href="/rdf/fechamento?dia={{ a.dia }}&nave={{ a.nave }}">
+    <span class="t">{{ NOMES_AREA[a.nave] }} · {{ a.dia_txt }}</span>
+    {% if a.sem_causa %}<b class="st-nao">{{ a.sem_causa }} sem causa</b>{% elif a.nao %}<b class="st-atr">pronto para fechar</b>{% else %}<b class="st-ok">tudo concretado</b>{% endif %}
+    <span class="t">{{ a.prog }} programadas · {{ a.nao }} não cumpridas{% if a.ocorr %} · ocorrências lançadas{% endif %}</span>
+  </a>
+  {% else %}<p class="nota">Nenhum dia em aberto nas últimas três semanas.</p>{% endfor %}
+</section>
+{% if fechados_l %}<details style="margin:-6px 0 14px"><summary class="nota" style="cursor:pointer">Fechados nas últimas três semanas ({{ fechados_l|length }})</summary>
+  <div class="fx-dias" style="margin-top:8px">{% for a in fechados_l %}<a class="fx-dia {{ 'on' if a.dia == r.dia and a.nave == nave }}" href="/rdf/fechamento?dia={{ a.dia }}&nave={{ a.nave }}">
+    <span class="t">{{ NOMES_AREA[a.nave] }} · {{ a.dia_txt }}</span><b class="st-ok">fechado {{ a.fechado_em }}</b>
+    <span class="t">{{ a.fechado_por }}{% if a.envio.ok %} · e-mail enviado{% elif a.envio.pedido %} · e-mail na fila{% endif %}</span></a>{% endfor %}</div></details>{% endif %}
+
+{% set nao = r.linhas|rejectattr('feito')|rejectattr('status', 'equalto', 'PENDENTE')|list %}
+<section class="rdf-caixa" aria-label="Peças não cumpridas">
+  <header>
+    <h2>{{ NOMES_AREA[nave] }} · {{ d.strftime('%d/%m') }} · não cumpridas</h2>
+    <span class="meta">{{ r.kpi.no_prazo }} de {{ r.kpi.prog }} concretaram no prazo{% if not r.em_andamento %} · PPC {{ m.pct(r.kpi.ppc) }}{% endif %} · a etapa que falhou vem do bip no Plannix; a causa vem sugerida</span>
+    {% if aberto %}<button type="button" class="botao sec peq" id="fxAceitar" style="margin-left:auto" hidden>Aceitar as sugestões</button>{% endif %}
+    <a class="botao sec peq" href="/rdf/producao?dia={{ r.dia }}&nave={{ nave }}" {% if not aberto %}style="margin-left:auto"{% endif %}>Ver o RDF</a>
+  </header>
+  {% if andamento %}<div class="corpo"><p class="nota" style="margin:0">O dia ainda está em andamento (vai até 06h do dia seguinte). O fechamento abre depois do fim do turno.</p></div>
+  {% elif not nao %}<div class="corpo"><p class="nota" style="margin:0">Todas as programadas concretaram no prazo. Lance as ocorrências e feche o dia.</p></div>
+  {% else %}
+  <div class="rdf-rol"><table class="rdf-t" id="fxTab">
+    <thead><tr><th>Peça</th><th>Etapas</th><th>Situação</th><th style="min-width:190px">Causa</th><th style="min-width:200px">Detalhe</th><th style="min-width:150px">Ação</th><th style="min-width:110px">Responsável</th><th></th></tr></thead>
+    <tbody>
+    {% for x in nao %}
+      {% set pend_sug = not x.causa and x.sug_causa %}
+      <tr data-item="{{ x.item_id }}" data-salvo="{{ 1 if x.causa else 0 }}" class="{{ 'sug-pend' if pend_sug else 'sem' if not x.causa else '' }}">
+        <td><strong>{{ x.peca }}</strong>{% if x.qtd > 1 %} ×{{ x.qtd }}{% endif %}<span class="cod">{{ x.codigo or 'lote' }} · {{ x.obra }} · {{ x.forma }}</span></td>
+        <td>{% if x.cadeia %}<span class="cad">{% for et, nome, off in CADEIA %}{% set c = x.cadeia.get(et) %}<i class="{{ c.st }}" title="{{ nome }} (prazo {{ c.prazo }}): {{ {'ok':'no prazo','atraso':'atrasada','falta':'sem bip','aguarda':'aguardando','sd':'sem dado','conf':'feita, data a confirmar','na':'-'}[c.st] }}{% if c.quando %} · {{ c.quando }}{% endif %}{% if c.equipe %} · {{ c.equipe }}{% endif %}"></i>{% endfor %}</span>{% endif %}</td>
+        <td class="{{ 'st-atr' if x.status == 'COM ATRASO' else 'st-nao' }}">{{ x.situacao }}</td>
+        <td>{% if aberto %}<label><span class="sug" {% if not pend_sug %}hidden{% endif %}>sugerida pelo app</span>
+            <select name="causa" aria-label="Causa da {{ x.peca }}"><option value="">Selecione a causa</option>
+              {% set atual = x.causa or x.sug_causa %}{% for c in CAUSAS %}<option {{ 'selected' if c == atual }}>{{ c }}</option>{% endfor %}</select></label>
+            {% else %}<strong>{{ x.causa or '-' }}</strong>{% endif %}</td>
+        <td>{% if aberto %}<input name="detalhe" aria-label="Detalhe da {{ x.peca }}" value="{{ x.detalhe or (x.sug_detalhe if not x.causa else '') }}" placeholder="o que aconteceu">{% else %}{{ x.detalhe }}{% endif %}</td>
+        <td>{% if aberto %}<input name="acao" aria-label="Ação da {{ x.peca }}" value="{{ x.acao }}" placeholder="ex.: reprogramar">{% else %}{{ x.acao }}{% endif %}</td>
+        <td>{% if aberto %}<input name="resp" aria-label="Responsável da {{ x.peca }}" value="{{ x.resp }}" placeholder="PCP, Produção…">{% else %}{{ x.resp }}{% endif %}</td>
+        <td><span class="fx-salvo" {% if not x.causa %}hidden{% endif %}>salvo</span></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</section>
+
+<section class="rdf-caixa" aria-label="Ocorrências do dia">
+  <header><h2>Ocorrências · {{ NOMES_AREA[nave] }}</h2><span class="meta">em branco = não houve · salva sozinho</span></header>
+  <div class="corpo fx-oc" id="fxOc">
+    <label>Parada de equipamento<input name="parada_equip" value="{{ oc.parada_equip or '' }}" placeholder="ponte, vibrador, central…" {{ 'disabled' if not aberto }}></label>
+    <label>Minutos parados<input name="parada_min" inputmode="numeric" value="{{ oc.parada_min or '' }}" {{ 'disabled' if not aberto }}></label>
+    <label>Faltas<input name="faltas" value="{{ oc.faltas or '' }}" placeholder="ex.: 1 justificada" {{ 'disabled' if not aberto }}></label>
+    <label>Equipamentos alugados<input name="alugados" value="{{ oc.alugados or '' }}" placeholder="ex.: munk 1 diária" {{ 'disabled' if not aberto }}></label>
+    <label style="grid-column:1/-1">Observação<input name="obs" value="{{ oc.obs or '' }}" {{ 'disabled' if not aberto }}></label>
+  </div>
+</section>
+
+<section class="rdf-caixa" aria-label="Envio">
+  <header><h2>Envio do RDF</h2><span class="meta">o PDF vai pelo Outlook do notebook da sala, como o e-mail do planejamento</span></header>
+  <div class="corpo" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+    <label style="flex:1 1 420px;font-size:12px;color:var(--suave)">Destinatários (separe por ponto e vírgula)
+      <input id="fxPara" value="{{ para }}" placeholder="producao@…; gerencia@…" {{ 'disabled' if not ed }}></label>
+    {% if ed %}<button type="button" class="botao sec peq" id="fxParaSalvar" style="align-self:flex-end">Salvar destinatários</button>{% endif %}
+    <span class="fx-salvo" id="fxParaOk" hidden>salvo</span>
+  </div>
+</section>
+
+<div class="fx-rodape">
+  {% if fech %}
+    <span class="rdf-pill ok">Fechado por {{ fech.fechado_por }} · {{ fech_em }}</span>
+    {% set ev = fech.envio or {} %}<span class="nota" style="margin:0">{% if ev.ok %}E-mail enviado {{ ev.enviado|replace('T', ' ') }}{% elif ev.erro %}Falha no envio: {{ ev.erro }}{% elif ev.pedido %}E-mail na fila do notebook{% else %}Fechado sem e-mail{% endif %}</span>
+    <a class="botao sec peq" href="/rdf/pdf?dia={{ r.dia }}&nave={{ nave }}" target="_blank" rel="noopener">Baixar PDF</a>
+    {% if ed %}{% if para %}<button type="button" class="botao sec peq" id="fxReenviar">{{ 'Enviar de novo' if ev.ok else 'Enviar por e-mail' }}</button>{% endif %}
+    <button type="button" class="botao sec peq" id="fxReabrir">Reabrir o dia</button>{% endif %}
+  {% elif aberto %}
+    <span class="msg" id="fxMsg"></span>
+    <button type="button" class="botao sec peq" id="fxFecharSem">Fechar sem e-mail</button>
+    <button type="button" class="botao" id="fxFechar" {% if not para %}hidden{% endif %}>Fechar o dia e enviar o PDF</button>
+  {% endif %}
+</div>
+<p class="nota">Ao fechar, o dia vira retrato: o PPC e as causas ficam como foram fechados. Se o Plannix mudar depois, o RDF mostra o ajuste ao lado.</p>
+</div>
+<script>
+(() => {
+  const DIA = "{{ r.dia }}", NAVE = "{{ nave }}";
+  async function post(url, body) {
+    const r = await fetch(url, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify(body)});
+    const j = await r.json().catch(() => ({ok: false, erro: "Falha de comunicação."}));
+    if (!r.ok || !j.ok) throw new Error(j.erro || "Erro ao gravar.");
+    return j;
+  }
+  const msg = document.getElementById("fxMsg");
+  const linhas = [...document.querySelectorAll("#fxTab tbody tr")];
+  const dados = tr => ({item_id: +tr.dataset.item, causa: tr.querySelector("[name=causa]").value, detalhe: tr.querySelector("[name=detalhe]").value,
+                        acao: tr.querySelector("[name=acao]").value, resp: tr.querySelector("[name=resp]").value});
+  function marcaSalvo(tr) {
+    tr.dataset.salvo = tr.querySelector("[name=causa]").value ? 1 : 0;
+    tr.classList.remove("sug-pend", "sem");
+    if (tr.dataset.salvo === "0") tr.classList.add("sem");
+    const s = tr.querySelector(".sug"); if (s) s.hidden = true;
+    tr.querySelector(".fx-salvo").hidden = tr.dataset.salvo === "0";
+  }
+  function estado() {
+    const falta = linhas.filter(tr => tr.dataset.salvo !== "1");
+    const sug = linhas.filter(tr => tr.classList.contains("sug-pend"));
+    const ac = document.getElementById("fxAceitar");
+    if (ac) { ac.hidden = !sug.length; ac.textContent = `Aceitar ${sug.length === 1 ? "a sugestão" : "as " + sug.length + " sugestões"}`; }
+    if (msg) msg.textContent = falta.length ? `Falta confirmar a causa de ${falta.length} peça${falta.length > 1 ? "s" : ""} para fechar` : "";
+    for (const id of ["fxFechar", "fxFecharSem"]) { const b = document.getElementById(id); if (b) b.disabled = !!falta.length; }
+  }
+  for (const tr of linhas) {
+    for (const el of tr.querySelectorAll("select, input")) {
+      el.addEventListener("change", async () => {
+        try { await post("/rdf/justificar", dados(tr)); marcaSalvo(tr); estado(); }
+        catch (e) { if (msg) msg.textContent = e.message; }
+      });
+    }
+  }
+  const ac = document.getElementById("fxAceitar");
+  if (ac) ac.addEventListener("click", async () => {
+    const trs = linhas.filter(tr => tr.classList.contains("sug-pend"));
+    ac.disabled = true;
+    try { await post("/rdf/justificar", {itens: trs.map(dados)}); trs.forEach(marcaSalvo); }
+    catch (e) { if (msg) msg.textContent = e.message; }
+    ac.disabled = false; estado();
+  });
+  for (const el of document.querySelectorAll("#fxOc input")) {
+    el.addEventListener("change", async () => {
+      try { await post("/rdf/ocorrencias", {dia: DIA, area: NAVE, [el.name]: el.value}); el.style.borderColor = "#2e7d32"; }
+      catch (e) { el.style.borderColor = "#c62828"; if (msg) msg.textContent = e.message; }
+    });
+  }
+  const ps = document.getElementById("fxParaSalvar");
+  if (ps) ps.addEventListener("click", async () => {
+    try {
+      const j = await post("/rdf/email", {para: document.getElementById("fxPara").value});
+      document.getElementById("fxPara").value = j.para.join("; ");
+      document.getElementById("fxParaOk").hidden = false;
+      const f = document.getElementById("fxFechar"); if (f) f.hidden = !j.para.length;
+    } catch (e) { if (msg) msg.textContent = e.message; }
+  });
+  async function fechar(enviar, b) {
+    b.disabled = true;
+    try { await post("/rdf/fechar", {dia: DIA, area: NAVE, enviar}); location.reload(); }
+    catch (e) { if (msg) msg.textContent = e.message; b.disabled = false; }
+  }
+  const f1 = document.getElementById("fxFechar"), f2 = document.getElementById("fxFecharSem");
+  if (f1) f1.addEventListener("click", () => fechar(true, f1));
+  if (f2) f2.addEventListener("click", () => fechar(false, f2));
+  const re = document.getElementById("fxReabrir");
+  if (re) re.addEventListener("click", async () => {
+    if (!re.dataset.conf) { re.dataset.conf = 1; re.textContent = "Confirmar: reabrir e apagar o retrato"; return; }
+    try { await post("/rdf/reabrir", {dia: DIA, area: NAVE}); location.reload(); } catch (e) { re.textContent = e.message; }
+  });
+  const rv = document.getElementById("fxReenviar");
+  if (rv) rv.addEventListener("click", async () => {
+    try { await post("/rdf/reenviar", {dia: DIA, area: NAVE}); rv.textContent = "Na fila do notebook"; rv.disabled = true; }
+    catch (e) { rv.textContent = e.message; }
+  });
+  estado();
+})();
+</script>
+{% endblock %}

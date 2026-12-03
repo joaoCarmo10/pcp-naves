@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% import "_rdf_macros.html" as m with context %}
+{% block titulo %}RDF Armação {{ d.strftime('%d/%m') }} | PCP Naves{% endblock %}
+{% block corpo %}
+{% set ed = request.state.nivel_pagina is not defined or request.state.nivel_pagina >= 2 %}
+{% set aberto = not fech and not a.em_andamento and ed %}
+<div class="rdf">
+{% include "_rdf_nav.html" %}
+<div class="rdf-topo">
+  <div>
+    <h1>RDF · Armação</h1>
+    <p class="sub" style="margin:2px 0 0">{{ a.dia_txt }} · armação para concretar em {{ a.alvo }} · {{ a.fonte }}</p>
+  </div>
+  <div class="rdf-acoes">
+    {% if fech %}<span class="rdf-pill ok">Fechado por {{ fech.fechado_por }} · {{ fech_em }}</span>
+    {% elif a.em_andamento %}<span class="rdf-pill and">Dia em andamento</span>{% else %}<span class="rdf-pill">Aberto</span>{% endif %}
+  </div>
+</div>
+<div class="rdf-barra">{{ m.dianav('/rdf/armacao') }}</div>
+{% if not a.tem_bip %}<p class="rdf-aviso">Os bips de armação ainda não chegaram pela leitura nova do Plannix (etapas.sql). Até lá, a hora vem do “all data” (última armação da peça) e da marcação no app, sem equipe.</p>{% endif %}
+
+<section class="rdf-kpis" aria-label="Indicadores da armação">
+  <div class="rdf-kpi {{ m.classe(a.kpi.ppc_kg) }}"><div class="n">PPC armação (kg)</div><b>{% if a.em_andamento %}{{ m.num(a.kpi.kg_ok, 0) }} kg{% else %}{{ m.pct(a.kpi.ppc_kg) }}{% endif %}</b>
+    <div class="d">{{ m.num(a.kpi.kg_ok, 2) }} de {{ m.num(a.kpi.kg_tot, 2) }} kg da lista{% if a.kpi.kg_sem_peso %} · {{ a.kpi.kg_sem_peso }} sem peso{% endif %}</div></div>
+  <div class="rdf-kpi {{ m.classe(a.kpi.ppc_n) }}"><div class="n">PPC armação (peças)</div><b>{% if a.em_andamento %}{{ a.kpi.n_ok }} de {{ a.kpi.n_tot }}{% else %}{{ m.pct(a.kpi.ppc_n) }}{% endif %}</b>
+    <div class="d">{{ a.kpi.n_ok }} de {{ a.kpi.n_tot }} bipadas até o fim do turno</div></div>
+  <div class="rdf-kpi"><div class="n">Adiantadas</div><b>{{ a.adiantadas|length }}</b><div class="d">bipadas hoje fora da lista: somam kg, não PPC</div></div>
+  <div class="rdf-kpi"><div class="n">Armado esperando fôrma</div><b>{{ m.num(a.kpi.kg_esperando, 0) }} kg</b><div class="d">{{ a.kpi.n_esperando }} peças armadas e ainda sem concretagem</div></div>
+</section>
+
+<section class="rdf-caixa" aria-label="Controle de bip">
+  <header><h2>Controle de bip, peça a peça</h2><span class="meta">lista do armador × bip de armação no Plannix até o fim do turno</span></header>
+  <div class="rdf-rol"><table class="rdf-t" id="arTab">
+    <thead><tr><th>Peça</th><th>Obra</th><th class="n">kg</th><th>Concreta em · fôrma</th><th>Bip · equipe</th><th>Situação</th><th style="min-width:200px">Causa (quando não cumpriu)</th></tr></thead>
+    <tbody>
+    {% for x in a.linhas %}
+      <tr data-chave="{{ x.chave }}">
+        <td><strong>{{ x.peca }}</strong>{% if x.qtd > 1 %} ×{{ x.qtd }}{% endif %}<span class="cod">{{ x.codigo or 'lote sem código' }}</span></td>
+        <td>{{ x.obra }}</td><td class="n">{{ m.num(x.kg, 2) }}</td><td>{{ a.alvo }} · {{ x.forma }}</td>
+        <td>{{ x.quando or '-' }}{% if x.equipe %} · {{ x.equipe }}{% endif %}{% if x.origem and x.origem != 'bip' %}<span class="cod">{{ x.origem }}</span>{% endif %}</td>
+        <td class="{{ 'st-ok' if x.st == 'no prazo' else 'st-atr' if x.st in ('bip atrasado', 'concretada sem bip') else 'st-and' if x.st == 'aguardando' else 'st-nao' }}">{{ x.st }}</td>
+        <td>{% if x.st in ('sem bip', 'bip atrasado') %}{% if aberto %}<select name="causa" aria-label="Causa da {{ x.peca }}"><option value="">Selecione a causa</option>{% for c in a.causas_lista %}<option {{ 'selected' if c == x.causa }}>{{ c }}</option>{% endfor %}</select>
+            <input name="obs" aria-label="Detalhe da {{ x.peca }}" value="{{ x.obs }}" placeholder="detalhe" style="margin-top:4px">{% else %}<strong>{{ x.causa or '-' }}</strong>{% if x.obs %}<span class="cod">{{ x.obs }}</span>{% endif %}{% endif %}{% endif %}</td>
+      </tr>
+    {% else %}<tr><td colspan="7" style="color:var(--suave);padding:16px">Sem lista de armação para concretar em {{ a.alvo }}.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px">
+<section class="rdf-caixa" aria-label="Por equipe">
+  <header><h2>Por equipe</h2><span class="meta">tudo o que foi bipado de armação no dia (lista e adiantadas)</span></header>
+  <table class="rdf-t"><thead><tr><th>Equipe</th><th>Tipo</th><th class="n">Peças</th><th class="n">kg armado</th><th class="n">kg/HH</th></tr></thead>
+    <tbody>{% for e in a.equipes %}<tr><td>{{ e.nome }}</td><td>{{ e.tipo or '-' }}</td><td class="n">{{ e.pecas }}</td><td class="n">{{ m.num(e.kg, 2) }}</td><td class="n">{{ m.num(e.kg_hh, 1) }}</td></tr>
+    {% else %}<tr><td colspan="5" style="color:var(--suave)">{% if a.tem_bip %}Nenhum bip de armação no dia.{% else %}Aparece com a leitura dos bips (equipe que bipou no Plannix).{% endif %}</td></tr>{% endfor %}</tbody></table>
+</section>
+<section class="rdf-caixa" aria-label="Bitolas">
+  <header><h2>Bitolas da lista</h2><span class="meta">aço frouxo por bitola (cadastro de armação do Plannix): o que separar no corte e dobra</span></header>
+  {% if a.bitolas %}{% set mx = a.bitolas|map(attribute='kg')|max %}
+  <div class="corpo">{% for b in a.bitolas %}<div style="display:grid;grid-template-columns:60px 1fr 80px;gap:8px;align-items:center;font-size:13px;margin:3px 0">
+    <span>Ø {{ b.bitola }}</span><span style="background:#eef0f3;border-radius:3px;height:12px;display:block"><span style="display:block;height:12px;border-radius:3px;background:#1f3a5f;width:{{ (100 * b.kg / mx)|round(1) if mx else 0 }}%"></span></span>
+    <span style="text-align:right;font-variant-numeric:tabular-nums">{{ m.num(b.kg, 1) }} kg</span></div>{% endfor %}</div>
+  {% else %}<div class="corpo nota" style="margin:0">Sem aço por bitola para as peças da lista.</div>{% endif %}
+</section>
+</div>
+
+{% if a.adiantadas %}
+<section class="rdf-caixa" aria-label="Adiantadas">
+  <header><h2>Adiantadas</h2><span class="meta">bipadas no dia sem estar na lista</span></header>
+  <table class="rdf-t"><thead><tr><th>Peça</th><th class="n">kg</th><th>Bip</th><th>Equipe</th></tr></thead>
+    <tbody>{% for x in a.adiantadas %}<tr><td><strong>{{ x.peca }}</strong><span class="cod">{{ x.codigo }}</span></td><td class="n">{{ m.num(x.kg, 2) }}</td><td>{{ x.quando }}</td><td>{{ x.equipe or '-' }}</td></tr>{% endfor %}</tbody></table>
+</section>
+{% endif %}
+
+<section class="rdf-caixa" aria-label="Esperando fôrma">
+  <header><h2>Armaduras prontas esperando fôrma</h2><span class="meta">armadas e ainda sem concretagem: armação adiantada demais ou fôrma travando</span></header>
+  <div class="rdf-rol" style="max-height:340px;overflow:auto"><table class="rdf-t"><thead><tr><th>Peça</th><th class="n">kg</th><th>Armada em</th><th class="n">Dias esperando</th></tr></thead>
+    <tbody>{% for x in a.esperando %}<tr><td><strong>{{ x.peca }}</strong><span class="cod">{{ x.codigo }}</span></td><td class="n">{{ m.num(x.kg, 2) }}</td><td>{{ x.desde }}</td><td class="n {{ 'st-nao' if x.dias >= 7 else 'st-atr' if x.dias >= 3 else '' }}">{{ x.dias }}</td></tr>
+    {% else %}<tr><td colspan="4" style="color:var(--suave)">Nenhuma.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+
+<section class="rdf-caixa" aria-label="Ocorrências da armação">
+  <header><h2>Ocorrências da armação</h2><span class="meta">em branco = não houve · salva sozinho</span></header>
+  <div class="corpo" id="arOc" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
+    {% for k, rot, ph in [('parada_equip', 'Parada de equipamento', 'policorte, dobradeira…'), ('parada_min', 'Minutos parados', ''), ('faltas', 'Faltas', 'ex.: 2 justificadas'), ('alugados', 'Equipamentos alugados', 'carreta, munk…')] %}
+    <label style="font-size:12px;color:var(--suave);display:flex;flex-direction:column;gap:3px">{{ rot }}<input name="{{ k }}" value="{{ oc.get(k) or '' }}" placeholder="{{ ph }}" {{ 'disabled' if not aberto }}></label>{% endfor %}
+    <label style="font-size:12px;color:var(--suave);display:flex;flex-direction:column;gap:3px;grid-column:1/-1">Observação<input name="obs" value="{{ oc.get('obs') or '' }}" {{ 'disabled' if not aberto }}></label>
+  </div>
+</section>
+<div class="fx-rodape" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end">
+  <span class="nota" id="arMsg" style="margin:0;color:#7a4e00"></span>
+  {% if fech %}{% if ed %}<button type="button" class="botao sec peq" id="arReabrir">Reabrir o dia</button>{% endif %}
+  {% elif aberto %}<button type="button" class="botao" id="arFechar">Fechar o dia da armação</button>{% endif %}
+</div>
+<p class="nota">O kg é o aço frouxo da peça no Plannix. Custo e valor agregado da armação entram na próxima etapa, com os parâmetros de custo.</p>
+</div>
+<script>
+(() => {
+  const DIA = "{{ a.dia }}";
+  const msg = document.getElementById("arMsg");
+  async function post(url, body) {
+    const r = await fetch(url, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify(body)});
+    const j = await r.json().catch(() => ({ok: false, erro: "Falha de comunicação."}));
+    if (!r.ok || !j.ok) throw new Error(j.erro || "Erro ao gravar.");
+    return j;
+  }
+  const linhas = [...document.querySelectorAll("#arTab tbody tr")].filter(tr => tr.querySelector("[name=causa]"));
+  function estado() {
+    const falta = linhas.filter(tr => !tr.querySelector("[name=causa]").value).length;
+    if (msg) msg.textContent = falta ? `Falta a causa de ${falta} peça${falta > 1 ? "s" : ""} sem bip ou com bip atrasado` : "";
+    const b = document.getElementById("arFechar"); if (b) b.disabled = !!falta;
+  }
+  for (const tr of linhas) for (const el of tr.querySelectorAll("select, input")) el.addEventListener("change", async () => {
+    try {
+      await post("/rdf/ocorrencias", {dia: DIA, area: "ARM", causas: {[tr.dataset.chave]: {causa: tr.querySelector("[name=causa]").value, obs: tr.querySelector("[name=obs]").value}}});
+      el.style.borderColor = "#2e7d32"; estado();
+    } catch (e) { msg.textContent = e.message; }
+  });
+  for (const el of document.querySelectorAll("#arOc input")) el.addEventListener("change", async () => {
+    try { await post("/rdf/ocorrencias", {dia: DIA, area: "ARM", [el.name]: el.value}); el.style.borderColor = "#2e7d32"; }
+    catch (e) { el.style.borderColor = "#c62828"; msg.textContent = e.message; }
+  });
+  const f = document.getElementById("arFechar");
+  if (f) f.addEventListener("click", async () => {
+    f.disabled = true;
+    try { await post("/rdf/fechar", {dia: DIA, area: "ARM"}); location.reload(); } catch (e) { msg.textContent = e.message; f.disabled = false; }
+  });
+  const re = document.getElementById("arReabrir");
+  if (re) re.addEventListener("click", async () => {
+    if (!re.dataset.conf) { re.dataset.conf = 1; re.textContent = "Confirmar: reabrir e apagar o retrato"; return; }
+    try { await post("/rdf/reabrir", {dia: DIA, area: "ARM"}); location.reload(); } catch (e) { re.textContent = e.message; }
+  });
+  estado();
+})();
+</script>
+{% endblock %}

@@ -2111,3 +2111,127 @@ def test_enquadramento_do_card(cliente):
     r3 = cliente.post("/planejar/enquadrar", json={"mini": f"c/{cs[0]}", "escopo": "limpar"}).json()
     assert r3["ok"]
     assert cliente.post("/planejar/enquadrar", json={"mini": f"c/{cs[0]}", "rect": [0.5, 0.5, 0.505, 0.9], "escopo": "peca"}).status_code == 400
+
+
+def test_rdf_producao_fechamento_e_email(cliente):
+    """RDF: programa de referência (revisão do início do turno), cadeia pelos bips, causa sugerida, peça idêntica,
+    fora do programa, causa gravada nas duas revisões, fechamento com retrato, PDF e e-mail; armação, qualidade e painel."""
+    import base64, gzip, hashlib, json
+    from datetime import date, datetime
+    from sqlalchemy import select
+    from app.db import SessionLocal
+    from app.models import Apontamento, Config, ItemProg, Obra, Peca, RDFDia, RevisaoProg
+    cliente.post("/importar", files={"arquivo": ("obra.xls", COMPLETA)})
+    db = SessionLocal()
+    db.add(Config(chave="sync_token", valor=hashlib.sha256(b"tk").hexdigest()))
+    o = db.scalar(select(Obra))
+    D = date(2026, 11, 25)
+    pc = {p.codigo: p for p in db.scalars(select(Peca))}
+    pc["1001"].data_fabricacao, pc["1001"].fabricada = D, True          # VR1 idêntica concretada no lugar da 1002
+    pc["1003"].data_fabricacao, pc["1003"].fabricada = D, True
+    pc["1003"].peso_aco_frouxo, pc["1004"].peso_aco_frouxo = 100.0, 50.0
+    db.add_all([Peca(obra_id=o.id, codigo="1005", peca="L9", produto="LAJE", volume=0.8, fabricada=True, data_fabricacao=D, forma_fab="NAVE 3 - F7"),
+                Peca(obra_id=o.id, codigo="1006", peca="PX", produto="PILAR", volume=1.0),
+                Peca(obra_id=o.id, codigo="1007", peca="L3", produto="LAJE", volume=0.8)])
+
+    def rev(nome, criada, mover_p2):
+        r = RevisaoProg(nome=nome, inicio=date(2026, 11, 16), fim=date(2026, 11, 28), criada_em=criada)
+        r.itens += [ItemProg(data=date(2026, 11, 22), nave="N3", forma="N3 - F1", obra=o.nome, peca="PX", codigo="1006", volume=1.0),
+                    ItemProg(data=D, nave="N3", forma="N3 - F1", obra=o.nome, peca="P1", codigo="1003", volume=1.0),
+                    ItemProg(data=date(2026, 11, 26) if mover_p2 else D, nave="N3", forma="N3 - F1", obra=o.nome, peca="P2", codigo="1004", volume=1.0),
+                    ItemProg(data=D, nave="N3", forma="N3 - F2", obra=o.nome, peca="VR1", codigo="1002", volume=0.5),
+                    ItemProg(data=D, nave="N3", forma="N3 - F3", obra=o.nome, peca="L3", codigo="1007", volume=0.8)]
+        db.add(r)
+        return r
+    ref = rev("Rev ref", datetime(2026, 11, 24, 18, 0), False)
+    vig = rev("Rev replanejada no dia", datetime(2026, 11, 25, 10, 0), True)
+    db.commit()
+    ref_id, vig_id = ref.id, vig.id
+
+    cab = "Tipo\tCódigo\tEtapa\tData\tRegistro\tEquipe\tHomens\tHoras\tValor\tFôrma\tMobile\tAguardando\tLiberado\tData liberado\tPendente\tRecusado\tData recusado"
+    bips = [cab,
+            "BIP\t1004\tCORTEDOBRA\t2026-11-23 09:00\t2026-11-23 09:05\t3\t1.0000\t2.0000\t\t\t0\t0\t0\t\t0\t0\t1900-01-01 00:00",
+            "BIP\t1004\tARMACAO\t2026-11-24 15:20\t2026-11-24 15:30\t5\t2.0000\t3.0000\t\t\t1\t0\t1\t2026-11-24 16:00\t0\t0\t",
+            "BIP\t1003\tARMACAO\t2026-11-24 10:00\t2026-11-25 08:00\t3\t\t\t\t\t0\t0\t0\t\t0\t0\t",
+            "BIP\t1003\tFORMA\t2026-11-25 07:00\t2026-11-25 07:00\t3\t\t\t\t\t0\t0\t0\t\t0\t0\t",
+            "BIP\t1003\tCONCRETAGEM\t2026-11-25 14:00\t2026-11-25 14:10\t3\t\t\t\t\t0\t0\t0\t\t0\t0\t",
+            "BIP\t1003\tACABAMENTO\t2026-11-26 08:00\t2026-11-26 08:00\t3\t\t\t\t\t0\t0\t1\t2026-11-27 09:00\t0\t0\t",
+            "EQUIPE\t3\tEquipe Própria N3\t\t\tPROPRIA\t\t\t\t\t\t\t\t\t\t\t",
+            "EQUIPE\t5\tMEL Armação\t\t\tTERCEIRO\t\t\t\t\t\t\t\t\t\t\t"]
+    r = cliente.post("/api/etapas", content=gzip.compress(("\n".join(bips) + "\n").encode("latin-1")),
+                     headers={"Authorization": "Bearer tk", "Content-Encoding": "gzip"}).json()
+    assert r == {"ok": True, "bips": 6, "pecas": 2, "equipes": 2}
+    assert "6 bips em 2 peças" in cliente.get("/importar").text
+
+    from app import rdf
+    db = SessionLocal()
+    assert rdf.revisao_referencia(db, D).id == ref_id and rdf.revisao_vigente(db, D).id == vig_id
+    p = rdf.producao(db, D, "N3")
+    ls = {x["codigo"]: x for x in p["linhas"]}
+    assert set(ls) == {"1003", "1004", "1002", "1007"}                     # P2 continua no programa do dia (referência)
+    assert ls["1002"]["status"] == "NO PRAZO" and ls["1002"]["troca"] == "1001"
+    assert ls["1003"]["cadeia"]["ARMACAO"]["st"] == "ok" and ls["1003"]["cadeia"]["FORMA"]["st"] == "ok"
+    assert ls["1003"]["cadeia"]["QUALIDADE"]["st"] == "ok" and ls["1003"]["equipe"] == "Equipe Própria N3"
+    assert ls["1004"]["sug_causa"] == "Fôrma" and "PX" in ls["1004"]["sug_detalhe"]
+    assert ls["1007"]["sug_causa"] == "Armação" and "sem bip de corte e dobra" in ls["1007"]["sug_detalhe"]
+    assert p["kpi"]["prog"] == 4 and p["kpi"]["no_prazo"] == 2 and p["kpi"]["ppc"] == 0.5 and p["kpi"]["sem_causa"] == 2
+    assert [x["codigo"] for x in p["fora"]] == ["1005"] and p["fora"][0]["tipo"] == "não programada"
+    h = cliente.get("/rdf/producao?dia=2026-11-25&nave=N3").text
+    assert "Relatório diário de fabricação" in h and "50,0%" in h and "trocada pela 1001" in h and "Fora do programa" in h
+    assert "revisada depois do início do turno" in h
+
+    # fechamento: não fecha sem causa; causa vale na referência e na vigente
+    hf = cliente.get("/rdf/fechamento?dia=2026-11-25&nave=N3").text
+    assert "sugerida pelo app" in hf and "2 sem causa" in hf
+    assert cliente.post("/rdf/fechar", json={"dia": "2026-11-25", "area": "N3"}).status_code == 400
+    it7 = db.scalar(select(ItemProg).where(ItemProg.revisao_id == ref_id, ItemProg.codigo == "1007"))
+    it4 = db.scalar(select(ItemProg).where(ItemProg.revisao_id == ref_id, ItemProg.codigo == "1004", ItemProg.data == D))
+    j = cliente.post("/rdf/justificar", json={"itens": [{"item_id": it7.id, "causa": "Armação", "detalhe": "sem bip", "acao": "priorizar", "resp": "Produção"},
+                                                        {"item_id": it4.id, "causa": "Fôrma", "detalhe": "ocupada"}]}).json()
+    assert j == {"ok": True, "n": 2}
+    db = SessionLocal()
+    aps = {(a.item.revisao_id, a.item.codigo): a for a in db.scalars(select(Apontamento))}
+    assert aps[(ref_id, "1007")].causa == "Armação" and aps[(vig_id, "1007")].causa == "Armação"
+    assert (vig_id, "1004") not in aps                                       # na vigente a P2 foi para 26/11
+    assert cliente.post("/rdf/ocorrencias", json={"dia": "2026-11-25", "area": "N3", "parada_equip": "ponte", "parada_min": "40", "faltas": "1 justificada"}).json()["ok"]
+    assert cliente.post("/rdf/ocorrencias", json={"dia": "2026-11-25", "area": "N3", "parada_min": "abc"}).status_code == 400
+    assert cliente.post("/rdf/email", json={"para": "pcp@x.com; errado"}).json()["para"] == ["pcp@x.com"]
+    assert cliente.post("/rdf/fechar", json={"dia": "2026-11-25", "area": "N3", "enviar": True}).json()["ok"]
+    x = SessionLocal().scalar(select(RDFDia).where(RDFDia.area == "N3"))
+    assert x.fechado_em and x.retrato["kpi"]["ppc"] == 0.5 and x.envio["pedido"]
+    assert cliente.post("/rdf/justificar", json={"item_id": it7.id, "causa": "Fôrma"}).status_code == 400   # dia fechado
+    h = cliente.get("/rdf/producao?dia=2026-11-25&nave=N3").text
+    assert "Fechado por" in h and "40 min" in h
+    assert cliente.get("/rdf/pdf?dia=2026-11-25&nave=N3").content[:4] == b"%PDF"
+    e = cliente.get("/api/email/pendente", headers={"Authorization": "Bearer tk"}).json()
+    assert e["enviar"] and e["id"].startswith("rdf-") and e["para"] == ["pcp@x.com"] and "Nave 3" in e["assunto"]
+    assert base64.b64decode(e["anexo"])[:4] == b"%PDF" and "Armação" in e["html"]
+    assert cliente.post("/api/email/enviado", json={"id": e["id"], "ok": True}, headers={"Authorization": "Bearer tk"}).json()["ok"]
+    assert SessionLocal().scalar(select(RDFDia).where(RDFDia.area == "N3")).envio["ok"] is True
+    assert not cliente.get("/api/email/pendente", headers={"Authorization": "Bearer tk"}).json()["enviar"]
+
+    # armação de 24/11 (lista para 25/11 = programa de referência, sem divulgação)
+    a = rdf.armacao(SessionLocal(), date(2026, 11, 24))
+    st = {x["codigo"]: x["st"] for x in a["linhas"]}
+    assert st["1003"] == "no prazo" and st["1004"] == "no prazo" and st["1007"] == "sem bip"
+    assert a["kpi"]["kg_ok"] == 150.0 and {e["nome"] for e in a["equipes"]} == {"Equipe Própria N3", "MEL Armação"}
+    ha = cliente.get("/rdf/armacao?dia=2026-11-24").text
+    assert "Controle de bip" in ha and "MEL Armação" in ha
+    assert cliente.post("/rdf/fechar", json={"dia": "2026-11-24", "area": "ARM"}).status_code == 400
+    chaves = {x["chave"] for x in a["linhas"] if x["st"] == "sem bip"}
+    cliente.post("/rdf/ocorrencias", json={"dia": "2026-11-24", "area": "ARM", "causas": {k: {"causa": "Mão de obra"} for k in chaves}})
+    assert cliente.post("/rdf/fechar", json={"dia": "2026-11-24", "area": "ARM"}).json()["ok"]
+
+    # qualidade de 27/11: concretadas em 25/11 com acabamento liberado
+    q = rdf.qualidade(SessionLocal(), date(2026, 11, 27))
+    assert q["kpi"]["conc"] == 3 and q["kpi"]["lib"] == 1
+    assert "PPC liberação" in cliente.get("/rdf/qualidade?dia=2026-11-27").text
+    # painel da semana
+    pn = rdf.painel(SessionLocal(), date(2026, 11, 23))
+    n3 = next(l for l in pn["linhas"] if l["chave"] == "CONC_N3")
+    assert n3["dias"]["2026-11-25"]["ppc"] == 0.5
+    assert {c["causa"] for c in pn["pareto"]} >= {"Armação", "Fôrma"}
+    assert "PPC por processo" in cliente.get("/rdf/painel?semana=2026-11-23").text
+    # reabrir
+    assert cliente.post("/rdf/reabrir", json={"dia": "2026-11-25", "area": "N3"}).json()["ok"]
+    assert SessionLocal().scalar(select(RDFDia).where(RDFDia.area == "N3")).retrato is None

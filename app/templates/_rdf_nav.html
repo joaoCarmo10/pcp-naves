@@ -1,0 +1,65 @@
+<style>
+  .rdf{max-width:1400px}
+  .rdf-topo{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between;margin-bottom:10px}
+  .rdf-topo h1{margin:0}
+  .rdf-acoes{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .rdf-pill{font-size:12px;font-weight:600;padding:5px 10px;border-radius:14px;background:#fff4d6;color:#7a4e00;white-space:nowrap}
+  .rdf-pill.ok{background:#e6f4ea;color:#2e7d32}.rdf-pill.and{background:#e8eef7;color:#1f3a5f}
+  .rdf-abas{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--linha);margin:0 0 12px}
+  .rdf-abas a{padding:8px 14px;font-size:14px;color:var(--suave);border-bottom:2px solid transparent;margin-bottom:-1px;text-decoration:none}
+  .rdf-abas a:hover{color:var(--texto)}
+  .rdf-abas a.on{color:#1f3a5f;border-bottom-color:#1f3a5f;font-weight:600}
+  .rdf-barra{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 14px}
+  .rdf-dia{display:inline-flex;align-items:center;gap:4px}
+  .rdf-dia a,.rdf-dia span.x{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:1px solid var(--linha);border-radius:6px;background:#fff;color:var(--texto);text-decoration:none}
+  .rdf-dia span.x{color:#c5cad3}
+  .rdf-dia input{width:auto;padding:4px 8px;font-size:13px}
+  .seg{display:inline-flex;border:1px solid var(--linha);border-radius:8px;overflow:hidden;background:#fff}
+  .seg a{padding:6px 12px;font-size:13px;color:var(--texto);border-right:1px solid var(--linha);text-decoration:none}
+  .seg a:last-child{border-right:0}.seg a.on{background:#1f3a5f;color:#fff}
+  .rdf-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:14px}
+  .rdf-kpi{background:#fff;border:1px solid var(--linha);border-radius:10px;padding:10px 14px}
+  .rdf-kpi .n{font-size:12px;color:var(--suave)}
+  .rdf-kpi b{display:block;font-size:24px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--texto);margin:2px 0}
+  .rdf-kpi .d{font-size:12px;color:var(--suave)}
+  .rdf-kpi.bom b{color:#2e7d32}.rdf-kpi.medio b{color:#8a5a00}.rdf-kpi.ruim b{color:#b3261e}
+  .rdf-caixa{background:#fff;border:1px solid var(--linha);border-radius:10px;margin-bottom:14px;overflow:hidden}
+  .rdf-caixa>header{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:baseline;padding:10px 14px;border-bottom:1px solid var(--linha)}
+  .rdf-caixa>header h2{margin:0;font-size:15px}
+  .rdf-caixa>header .meta{font-size:12px;color:var(--suave)}
+  .rdf-caixa>.corpo{padding:10px 14px}
+  .rdf-rol{overflow-x:auto}
+  table.rdf-t{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  table.rdf-t th{font-size:11px;font-weight:600;color:var(--suave);text-align:left;padding:7px 10px;border-bottom:1px solid var(--linha);background:#f7f8fa;white-space:nowrap}
+  table.rdf-t td{font-size:13px;padding:7px 10px;border-bottom:1px solid #eef0f3;vertical-align:middle}
+  table.rdf-t td.n,table.rdf-t th.n{text-align:right}
+  table.rdf-t tr.fraco td{color:var(--suave)}
+  table.rdf-t tr:last-child td{border-bottom:0}
+  table.rdf-t select,table.rdf-t input{font-size:12px;padding:4px 6px;width:100%}
+  .cod{display:block;font-size:11px;color:var(--suave)}
+  .st-nao{color:#b3261e;font-weight:600}.st-ok{color:#2e7d32;font-weight:600}.st-atr{color:#8a5a00;font-weight:600}.st-and{color:#1f3a5f}
+  .cad{display:inline-flex;gap:4px;align-items:center}
+  .cad i{display:inline-block;width:14px;height:14px;border-radius:50%;border:2px solid transparent;box-sizing:border-box}
+  .cad i.ok{background:#2e7d32}.cad i.conf{background:#4582d9}.cad i.atraso{background:#e0a100}.cad i.falta{background:#c62828}
+  .cad i.aguarda{background:#fff;border-color:#9aa3af}.cad i.sd{background:#fff;border:2px dashed #c5cad3}.cad i.na{background:#eef0f3}
+  .leg{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--suave)}
+  .leg i{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-2px;margin-right:4px;box-sizing:border-box}
+  .sug{display:block;font-size:11px;color:#185fa5}
+  .nota{font-size:12px;color:var(--suave);margin:6px 0 0}
+  .rdf-etapas{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0}
+  .rdf-etapas>div{padding:10px 14px;border-right:1px solid #eef0f3}
+  .rdf-etapas>div:last-child{border-right:0}
+  .rdf-etapas .n{font-size:12px;color:var(--suave)}
+  .rdf-etapas b{display:block;font-size:20px;font-weight:600;margin:2px 0}
+  .rdf-etapas .d{font-size:11px;color:var(--suave)}
+  .botao.peq{padding:5px 10px;font-size:13px}
+  .rdf-aviso{background:#fff8e1;border:1px solid #f0d58a;border-radius:8px;padding:8px 12px;font-size:13px;margin:0 0 12px}
+  @media print{.rdf-abas,.rdf-barra,.rdf-acoes,.nao-imprime{display:none!important}}
+</style>
+<nav class="rdf-abas" aria-label="RDF">
+  <a href="/rdf/producao?dia={{ d.isoformat() }}{% if nave %}&nave={{ nave }}{% endif %}" class="{{ 'on' if aba == 'producao' }}">Produção</a>
+  <a href="/rdf/armacao?dia={{ d.isoformat() }}" class="{{ 'on' if aba == 'armacao' }}">Armação</a>
+  <a href="/rdf/qualidade?dia={{ d.isoformat() }}" class="{{ 'on' if aba == 'qualidade' }}">Qualidade</a>
+  <a href="/rdf/painel?semana={{ d.isoformat() }}" class="{{ 'on' if aba == 'painel' }}">Painel de PPC</a>
+  <a href="/rdf/fechamento{% if aba == 'producao' and nave %}?dia={{ d.isoformat() }}&nave={{ nave }}{% endif %}" class="{{ 'on' if aba == 'fechamento' }}">Fechamento do dia</a>
+</nav>
