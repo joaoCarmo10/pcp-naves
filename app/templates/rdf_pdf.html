@@ -12,9 +12,11 @@
 </tr>
 </table>
 <h2>Programado × realizado</h2>
+<p class="s">Etapas pelo bip no Plannix até o prazo: Corte = corte e dobra (D-2) · Arm. = armação (D-1) · Fôrma = fôrma pronta (D) · Conc. = concretagem (D) · Acab. = acabamento (D+1) · Lib. = liberação da qualidade (D+2). ok = no prazo; data = feita com atraso nesse dia; falta = prazo passou sem bip; aguarda = prazo ainda não chegou; s/ dado = etapa ainda não lida do Plannix.</p>
 <table>
-<tr><th>Peça</th><th>Código</th><th>Obra</th><th>Tipo</th>{% if not r.nave %}<th>Nave</th>{% endif %}<th>Fôrma</th><th>m³</th><th>Situação</th><th>Causa</th><th>Detalhe</th><th>Ação</th><th>Resp.</th></tr>
-{% for x in r.linhas %}<tr><td>{{ x.peca }}{% if x.qtd > 1 %} ×{{ x.qtd }}{% endif %}</td><td>{{ x.codigo or 'lote' }}</td><td>{{ x.obra }}</td><td>{{ x.produto }}</td>{% if not r.nave %}<td>{{ x.nave }}</td>{% endif %}<td>{{ x.forma }}</td><td>{{ num(x.m3, 3) }}</td>
+<tr><th>Peça</th><th>Código</th><th>Obra</th>{% if not r.nave %}<th>Nave</th>{% endif %}<th>Fôrma</th><th>m³</th>{% for et, nome, off in CADEIA %}<th>{{ CURTO[et] }}<br>D{{ '%+d' % off if off else '' }}</th>{% endfor %}<th>Situação</th><th>Causa</th><th>Detalhe</th><th>Ação</th><th>Resp.</th></tr>
+{% for x in r.linhas %}<tr><td>{{ x.peca }}{% if x.qtd > 1 %} ×{{ x.qtd }}{% endif %}</td><td>{{ x.codigo or 'lote' }}</td><td>{{ x.obra }}</td>{% if not r.nave %}<td>{{ x.nave }}</td>{% endif %}<td>{{ x.forma }}</td><td>{{ num(x.m3, 3) }}</td>
+{% for et, nome, off in CADEIA %}{% set c = x.cadeia.get(et) if x.cadeia else none %}<td class="{{ {'ok': 'g', 'conf': 'g', 'atraso': 'a', 'falta': 'r'}.get(c.st, 's') if c else 's' }}">{% if not c %}-{% elif c.st == 'ok' %}ok{% elif c.st == 'conf' %}ok?{% elif c.st == 'atraso' %}{{ c.dia }}{% elif c.st == 'falta' %}falta{% elif c.st == 'aguarda' %}aguarda{% elif c.st == 'sd' %}s/ dado{% else %}-{% endif %}</td>{% endfor %}
 <td{% if not x.feito %} class="r"{% endif %}>{{ x.situacao }}</td><td>{{ x.causa }}</td><td>{{ x.detalhe }}</td><td>{{ x.acao }}</td><td>{{ x.resp }}</td></tr>{% endfor %}
 </table>
 {% if r.fora %}<h2>Fora do programa (soma volume, não PPC)</h2>

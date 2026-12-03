@@ -35,6 +35,7 @@ NOMES_AREA = {"N1": "Nave 1", "N2": "Nave 2", "N3": "Nave 3", "": "Todas as nave
 # etapa: (nome, prazo em dias em relação à concretagem)
 CADEIA = [("CORTEDOBRA", "Corte e dobra", -2), ("ARMACAO", "Armação", -1), ("FORMA", "Fôrma pronta", 0),
           ("CONCRETAGEM", "Concretagem", 0), ("ACABAMENTO", "Acabamento", 1), ("QUALIDADE", "Liberação qualidade", 2)]
+CURTO = {"CORTEDOBRA": "Corte", "ARMACAO": "Arm.", "FORMA": "Fôrma", "CONCRETAGEM": "Conc.", "ACABAMENTO": "Acab.", "QUALIDADE": "Lib."}
 NOME_ETAPA = {"CORTEDOBRA": "Corte e dobra", "ARMACAO": "Armação", "FORMA": "Fôrma", "FORMAARMACAO": "Fôrma e armação",
               "CONCRETAGEM": "Concretagem", "ACABAMENTO": "Acabamento", "QUALIDADE": "Liberação qualidade"}
 CAUSAS_ARM = ["Material · falta de bitola", "Corte e dobra atrasado", "Mão de obra", "Projeto / liberação", "Prioridade mudou",
@@ -961,6 +962,7 @@ td {font-size: 7.5pt; padding: 2pt 3pt; border-bottom: 1px solid #d9dee5;}
 .s {color: #5f6b7a; font-size: 7pt;}
 .r {color: #b3261e; font-weight: bold;}
 .g {color: #2e7d32; font-weight: bold;}
+.a {color: #8a5a00; font-weight: bold;}
 """
 
 

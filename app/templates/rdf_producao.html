@@ -65,7 +65,7 @@
         {% if not nave %}<td>{{ x.nave or '-' }}</td>{% endif %}
         <td>{{ x.forma }}</td>
         <td class="n">{{ m.num(x.m3, 3) }}</td>
-        <td>{% if x.cadeia %}<span class="cad">{% for et, nome, off in CADEIA %}{% set c = x.cadeia.get(et) %}<i class="{{ c.st }}" title="{{ nome }} (prazo {{ c.prazo }}): {{ {'ok':'no prazo','atraso':'atrasada','falta':'sem bip','aguarda':'aguardando','sd':'sem dado','conf':'feita, data a confirmar','na':'-'}[c.st] }}{% if c.quando %} · {{ c.quando }}{% endif %}{% if c.equipe %} · {{ c.equipe }}{% endif %}{% if c.fonte %} · {{ c.fonte }}{% endif %}"></i>{% endfor %}</span>{% else %}<span class="cod">sem código</span>{% endif %}</td>
+        <td>{% if x.cadeia %}<span class="cad">{% for et, nome, off in CADEIA %}{% set c = x.cadeia.get(et) %}<span><i class="{{ c.st }}" title="{{ nome }} (prazo {{ c.prazo }}): {{ {'ok':'no prazo','atraso':'atrasada','falta':'sem bip','aguarda':'aguardando','sd':'sem dado','conf':'feita, data a confirmar','na':'-'}[c.st] }}{% if c.quando %} · {{ c.quando }}{% endif %}{% if c.equipe %} · {{ c.equipe }}{% endif %}{% if c.fonte %} · {{ c.fonte }}{% endif %}"></i><small>{{ CURTO[et] }}</small></span>{% endfor %}</span>{% else %}<span class="cod">sem código</span>{% endif %}</td>
         <td class="{{ 'st-ok' if x.status == 'NO PRAZO' else 'st-and' if x.status in ('PENDENTE', 'DATA A CONFIRMAR') else 'st-atr' if x.status == 'COM ATRASO' else 'st-nao' }}">{{ x.situacao }}{% if x.equipe and x.feito %}<span class="cod">{{ x.equipe }}</span>{% endif %}</td>
         <td>{% if x.causa %}<strong>{{ x.causa }}</strong>{% if x.detalhe %}<span class="cod">{{ x.detalhe }}</span>{% endif %}
             {% elif x.sug_causa %}<span class="sug">sugerida: {{ x.sug_causa }}</span><span class="cod">{{ x.sug_detalhe }}</span>
@@ -81,7 +81,7 @@
     <span><i style="background:#2e7d32"></i>no prazo</span><span><i style="background:#e0a100"></i>atrasada</span>
     <span><i style="background:#c62828"></i>sem bip no prazo</span><span><i style="border:2px solid #9aa3af"></i>aguardando o prazo</span>
     <span><i style="border:2px dashed #c5cad3"></i>etapa ainda não lida do Plannix</span>
-    <span>ordem: corte e dobra · armação · fôrma · concretagem · acabamento · liberação</span>
+    <span>Corte = corte e dobra (D-2) · Arm. = armação (D-1) · Fôrma = fôrma pronta (D) · Conc. = concretagem (D) · Acab. = acabamento (D+1) · Lib. = liberação da qualidade (D+2)</span>
   </div>
 </section>
 

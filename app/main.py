@@ -2959,7 +2959,7 @@ def _rdf_nav(d: date, nave: str = "") -> dict:
     prox = d + timedelta(days=1)
     prox = prox + timedelta(days=1) if prox.weekday() == 6 else prox
     return {"d": d, "nave": nave, "ant": ant.isoformat(), "prox": prox.isoformat() if prox <= rdf.hoje_prod() else "",
-            "hoje": rdf.hoje_prod().isoformat(), "NAVES": rdf.NAVES, "NOMES_AREA": rdf.NOMES_AREA, "CADEIA": rdf.CADEIA}
+            "hoje": rdf.hoje_prod().isoformat(), "NAVES": rdf.NAVES, "NOMES_AREA": rdf.NOMES_AREA, "CADEIA": rdf.CADEIA, "CURTO": rdf.CURTO}
 
 
 def _rdf_email_para(db: Session) -> list[str]:
@@ -3132,7 +3132,7 @@ def _rdf_pdf(db: Session, d: date, nave: str) -> bytes:
     from . import rdf
     x = rdf.rdf_dia(db, d, nave) if nave else None
     r = x.retrato if x and x.fechado_em and x.retrato else rdf.producao(db, d, nave)
-    html = tpl.env.get_template("rdf_pdf.html").render(r=r, fech=x if x and x.fechado_em else None, CADEIA=rdf.CADEIA,
+    html = tpl.env.get_template("rdf_pdf.html").render(r=r, fech=x if x and x.fechado_em else None, CADEIA=rdf.CADEIA, CURTO=rdf.CURTO,
                                                        fech_em=rdf.f_dh(rdf.local(x.fechado_em)) if x and x.fechado_em else "")
     return rdf.pdf(html)
 
