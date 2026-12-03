@@ -74,7 +74,7 @@
       <tr data-item="{{ x.item_id }}" data-salvo="{{ 1 if x.causa else 0 }}" class="{{ 'sug-pend' if pend_sug else 'sem' if not x.causa else '' }}">
         <td><strong>{{ x.peca }}</strong>{% if x.qtd > 1 %} ×{{ x.qtd }}{% endif %}<span class="cod">{{ x.codigo or 'lote' }} · {{ x.obra }} · {{ x.forma }}</span></td>
         <td>{% if x.cadeia %}<span class="cad">{% for et, nome, off in CADEIA %}{% set c = x.cadeia.get(et) %}<span><i class="{{ c.st }}" title="{{ nome }} (prazo {{ c.prazo }}): {{ {'ok':'no prazo','atraso':'atrasada','falta':'sem bip','aguarda':'aguardando','sd':'sem dado','conf':'feita, data a confirmar','na':'-'}[c.st] }}{% if c.quando %} · {{ c.quando }}{% endif %}{% if c.equipe %} · {{ c.equipe }}{% endif %}"></i><small>{{ CURTO[et] }}</small></span>{% endfor %}</span>{% endif %}</td>
-        <td class="{{ 'st-atr' if x.status == 'COM ATRASO' else 'st-nao' }}">{{ x.situacao }}{% if x.lib %}<span class="cod" style="{{ 'color:#b3261e' if x.lib.proj_st == 'nao' }}">{{ x.lib.proj }}</span>{% endif %}</td>
+        <td class="{{ 'st-atr' if x.status == 'COM ATRASO' else 'st-nao' }}">{{ x.situacao }}</td>
         <td>{% if aberto %}<label><span class="sug" {% if not pend_sug %}hidden{% endif %}>sugerida pelo app</span>
             <select name="causa" aria-label="Causa da {{ x.peca }}"><option value="">Selecione a causa</option>
               {% set atual = x.causa or x.sug_causa %}{% for c in CAUSAS %}<option {{ 'selected' if c == atual }}>{{ c }}</option>{% endfor %}</select></label>

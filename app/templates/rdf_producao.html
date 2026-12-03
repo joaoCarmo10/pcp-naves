@@ -58,7 +58,7 @@
   <header><h2>Programado × realizado</h2><span class="meta">etapas pelo bip do Plannix · causa sugerida pelo app e confirmada pela Produção ou PCP</span></header>
   <div class="rdf-rol"><table class="rdf-t">
     <thead><tr><th>Peça</th><th>Obra · tipo</th>{% if not nave %}<th>Nave</th>{% endif %}<th>Fôrma</th><th class="n">m³</th>
-      <th title="Corte e dobra · Armação · Fôrma · Concretagem · Acabamento · Liberação">Cadeia</th><th>Situação</th><th>Liberada?</th><th style="min-width:230px">Causa</th><th style="min-width:180px">Ação · responsável</th></tr></thead>
+      <th title="Corte e dobra · Armação · Fôrma · Concretagem · Acabamento · Liberação">Cadeia</th><th>Situação</th><th>Liberada pela qualidade?</th><th style="min-width:230px">Causa</th><th style="min-width:180px">Ação · responsável</th></tr></thead>
     <tbody>
     {% for x in r.linhas %}
       <tr class="{{ 'fraco' if x.feito and not x.causa }}">
@@ -69,7 +69,7 @@
         <td class="n">{{ m.num(x.m3, 3) }}</td>
         <td>{% if x.cadeia %}<span class="cad">{% for et, nome, off in CADEIA %}{% set c = x.cadeia.get(et) %}<span><i class="{{ c.st }}" title="{{ nome }} (prazo {{ c.prazo }}): {{ {'ok':'no prazo','atraso':'atrasada','falta':'sem bip','aguarda':'aguardando','sd':'sem dado','conf':'feita, data a confirmar','na':'-'}[c.st] }}{% if c.quando %} · {{ c.quando }}{% endif %}{% if c.equipe %} · {{ c.equipe }}{% endif %}{% if c.fonte %} · {{ c.fonte }}{% endif %}"></i><small>{{ CURTO[et] }}</small></span>{% endfor %}</span>{% else %}<span class="cod">sem código</span>{% endif %}</td>
         <td class="{{ 'st-ok' if x.status == 'NO PRAZO' else 'st-and' if x.status in ('PENDENTE', 'DATA A CONFIRMAR') else 'st-atr' if x.status == 'COM ATRASO' else 'st-nao' }}">{{ x.situacao }}{% if x.equipe and x.feito %}<span class="cod">{{ x.equipe }}</span>{% endif %}</td>
-        {% set lb = x.lib or {} %}<td style="font-size:12px;min-width:150px">{% if lb %}<span class="{{ 'st-ok' if lb.proj_st == 'ok' else 'st-nao' if lb.proj_st == 'nao' else '' }}" style="display:block;font-weight:500">{{ lb.proj }}</span>{% if lb.qual %}<span class="{{ 'st-ok' if lb.qual_st == 'ok' else 'st-nao' if lb.qual_st == 'nao' else 'st-atr' if lb.qual_st == 'agu' else 'cod' }}" style="display:block;font-weight:500">{{ lb.qual }}</span>{% endif %}{% endif %}</td>
+        {% set lb = x.lib or {} %}<td style="font-size:12px;min-width:150px">{% if lb.qual %}<span class="{{ 'st-ok' if lb.qual_st == 'ok' else 'st-nao' if lb.qual_st == 'nao' else 'st-atr' }}" style="font-weight:500">{{ lb.qual }}</span>{% else %}<span class="cod">não concretada</span>{% endif %}</td>
         {% set editavel = ed and not fech and not r.em_andamento and x.item_id and not x.feito and x.status != 'PENDENTE' and x.nave not in fechadas %}
         {% if editavel %}
         <td class="jus" data-item="{{ x.item_id }}" data-salvo="{{ 1 if x.causa else 0 }}">
@@ -104,10 +104,11 @@
 <section class="rdf-caixa" aria-label="Fora do programa">
   <header><h2>Fora do programa</h2><span class="meta">concretadas no dia sem estar no programa: somam volume, não PPC</span></header>
   <div class="rdf-rol"><table class="rdf-t">
-    <thead><tr><th>Peça</th><th>Obra · tipo</th>{% if not nave %}<th>Nave</th>{% endif %}<th>Fôrma (Plannix)</th><th class="n">m³</th><th>Motivo</th></tr></thead>
+    <thead><tr><th>Peça</th><th>Obra · tipo</th>{% if not nave %}<th>Nave</th>{% endif %}<th>Fôrma (Plannix)</th><th class="n">m³</th><th>Motivo</th><th>Liberada pela qualidade?</th></tr></thead>
     <tbody>{% for x in r.fora %}<tr><td><strong>{{ x.peca }}</strong><span class="cod">{{ x.codigo }}</span></td><td>{{ x.obra }}<span class="cod">{{ x.produto }}</span></td>
       {% if not nave %}<td>{{ x.nave }}</td>{% endif %}<td>{{ x.forma or '-' }}</td><td class="n">{{ m.num(x.m3, 3) }}</td>
-      <td>{% if x.tipo == 'atrasada' %}<span class="st-atr">atrasada</span> · programada para {{ x.programada }}{% elif x.tipo == 'adiantada' %}adiantada · programada para {{ x.programada }}{% else %}não programada{% endif %}</td></tr>{% endfor %}</tbody>
+      <td>{% if x.tipo == 'atrasada' %}<span class="st-atr">atrasada</span> · programada para {{ x.programada }}{% elif x.tipo == 'adiantada' %}adiantada · programada para {{ x.programada }}{% else %}não programada{% endif %}</td>
+      <td class="{{ 'st-ok' if x.lib.qual_st == 'ok' else 'st-nao' if x.lib.qual_st == 'nao' else 'st-atr' }}" style="font-size:12px">{{ x.lib.qual }}</td></tr>{% endfor %}</tbody>
   </table></div>
 </section>
 {% endif %}

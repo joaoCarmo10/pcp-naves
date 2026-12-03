@@ -337,7 +337,7 @@ def cadeia_peca(p: Peca | None, d: date, bp: dict, lidas: set, armada_app: datet
 
 
 # ---------------------------------------------------------------- causa sugerida
-def liberacao(p: Peca | None, desenho, cad: dict, rej: list[Rejeicao]) -> dict:
+def liberacao(p: Peca | None, desenho, cad: dict, rej: list[Rejeicao], acab: list | None = None) -> dict:
     """Se a peça está liberada: o projeto (desenho no Autodoc) para fabricar e, depois de concretada, a qualidade."""
     from .qualidade import valida
     if desenho is None:
@@ -349,13 +349,22 @@ def liberacao(p: Peca | None, desenho, cad: dict, rej: list[Rejeicao]) -> dict:
     qual, qual_st = "", ""
     if p and (p.fabricada or p.data_fabricacao):
         abertas = [r for r in rej if valida(r) and r.origem != "RECUSA" and not r.liberada]
-        q = cad.get("QUALIDADE") or {}
+        acab = [b for b in (acab or []) if b.quando]
+        ult = max(acab, key=lambda b: (b.data_verif or b.quando)) if acab else None
+        libs = [b for b in acab if b.verif == "L"]
         if abertas:
             qual, qual_st = f"rejeição em aberto ({abertas[-1].etapa or 'inspeção'})", "nao"
-        elif q.get("st") in ("ok", "atraso"):
-            qual, qual_st = f"liberada pela qualidade {q.get('dia', '')}".strip(), "ok"
-        elif q.get("st") == "sd" or not q:
-            qual, qual_st = "liberação: chega com a leitura dos bips", "sd"
+        elif libs:
+            dl = min((b.data_verif or b.quando) for b in libs)
+            qual, qual_st = f"liberada pela qualidade {dl:%d/%m}", "ok"
+        elif ult and ult.verif == "R":
+            qual, qual_st = "acabamento recusado pela qualidade", "nao"
+        elif ult and ult.verif == "P":
+            qual, qual_st = "pendente na qualidade", "agu"
+        elif ult:
+            qual, qual_st = "aguardando verificação da qualidade", "agu"
+        elif acab is not None and "ACABAMENTO" in (cad.get("_lidas") or ()):
+            qual, qual_st = "acabamento sem bip (não liberada)", "agu"
         else:
             qual, qual_st = "aguardando liberação da qualidade", "agu"
     return {"proj": proj, "proj_st": proj_st, "qual": qual, "qual_st": qual_st}
@@ -482,7 +491,8 @@ def producao(db: Session, d: date, nave: str = "", pre: tuple | None = None) -> 
         else:
             sit = "não concretou"
         ap = l.ap if (l.ap and l.ap.causa) else (esp[i.id].apontamento if i.id in esp and esp[i.id].apontamento else l.ap)
-        lib = liberacao(p, autodoc.de(ad_idx, p.obra_id if p else obra_id.get(i.obra), i.peca), cad, rej.get(i.codigo, []))
+        lib = liberacao(p, autodoc.de(ad_idx, p.obra_id if p else obra_id.get(i.obra), i.peca), {**cad, "_lidas": lidas},
+                        rej.get(i.codigo, []), bp.get(i.codigo, {}).get("ACABAMENTO", []) if i.codigo else None)
         sug_c, sug_d = ("", "")
         if not feito and l.status != "PENDENTE":
             sug_c, sug_d = sugerir(l, cad, rej.get(i.codigo, []), ocup.get(i.forma, ""), lib)
@@ -502,6 +512,10 @@ def producao(db: Session, d: date, nave: str = "", pre: tuple | None = None) -> 
     nv_prog = naves_programadas(db, vig or ref, {p.codigo for p in fora_p})
     prim = primeira_programacao(db, vig or ref, {p.codigo for p in fora_p})
     obras = {o.id: o.nome for o in db.scalars(select(Obra))}
+    bp_fora = bips(db, {p.codigo for p in fora_p})
+    rej_fora: dict[str, list] = defaultdict(list)
+    for x in db.scalars(select(Rejeicao).where(Rejeicao.codigo.in_({p.codigo for p in fora_p} or {""})).order_by(Rejeicao.data)):
+        rej_fora[x.codigo].append(x)
     for p in sorted(fora_p, key=lambda p: (p.peca, p.codigo)):
         nv = nave_da_forma(p.forma_fab) or nv_prog.get(p.codigo, "")
         if nave and nv != nave:
@@ -510,7 +524,8 @@ def producao(db: Session, d: date, nave: str = "", pre: tuple | None = None) -> 
         tipo = ("atrasada" if pd_ and pd_ < d else "adiantada" if pd_ and pd_ > d else "não programada")
         r["fora"].append({"codigo": p.codigo, "peca": p.peca, "obra": obras.get(p.obra_id, ""), "produto": p.produto,
                           "m3": round(p.volume or 0, 3), "tipo": tipo, "programada": f_d(pd_), "nave": nv or "?",
-                          "forma": p.forma_fab})
+                          "forma": p.forma_fab,
+                          "lib": liberacao(p, None, {"_lidas": lidas}, rej_fora.get(p.codigo, []), bp_fora.get(p.codigo, {}).get("ACABAMENTO", []))})
 
     # indicadores
     validas = [x for x in r["linhas"] if x["status"] not in ("SEM INFORMAÇÃO",)]
