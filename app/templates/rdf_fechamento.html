@@ -7,6 +7,15 @@
 <div class="rdf">
 {% include "_rdf_nav.html" %}
 <style>
+  .fx-linha{display:grid;grid-template-columns:70px 1fr;gap:10px;align-items:start;font-size:13px}
+  .fx-linha>b{padding-top:6px}
+  .fx-chips{display:flex;flex-wrap:wrap;gap:6px}
+  .fx-chip{display:inline-flex;flex-direction:column;min-width:92px;padding:4px 8px;border-radius:8px;border:1px solid var(--linha);background:#fff;color:var(--texto);font-size:12px;text-decoration:none;border-left-width:4px}
+  .fx-chip span{font-size:11px;color:var(--suave)}
+  .fx-chip:hover{text-decoration:none;border-color:#9aa3af}
+  .fx-chip.fx-sem{border-left-color:#c62828}.fx-chip.fx-sem span{color:#b3261e}
+  .fx-chip.fx-pronto{border-left-color:#e0a100}.fx-chip.fx-ok{border-left-color:#2e7d32}.fx-chip.fx-cinza{border-left-color:#9aa3af}
+  .fx-chip.on{outline:2px solid #1f3a5f;outline-offset:1px}
   .fx-dias{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin:0 0 14px}
   .fx-dia{display:block;background:#fff;border:1px solid var(--linha);border-radius:10px;padding:8px 12px;color:var(--texto);text-decoration:none}
   .fx-dia:hover{border-color:#9aa3af;text-decoration:none}
@@ -29,21 +38,22 @@
   </div>
 </div>
 
-{% set abertos_l = abertos|rejectattr('fechado')|list %}
-{% set fechados_l = abertos|selectattr('fechado')|list %}
-<section class="fx-dias" aria-label="Dias em aberto">
-  {% for a in abertos_l %}
-  <a class="fx-dia {{ 'on' if a.dia == r.dia and a.nave == nave }}" href="/rdf/fechamento?dia={{ a.dia }}&nave={{ a.nave }}">
-    <span class="t">{{ NOMES_AREA[a.nave] }} · {{ a.dia_txt }}</span>
-    {% if a.sem_causa %}<b class="st-nao">{{ a.sem_causa }} sem causa</b>{% elif a.nao %}<b class="st-atr">pronto para fechar</b>{% else %}<b class="st-ok">tudo concretado</b>{% endif %}
-    <span class="t">{{ a.prog }} programadas · {{ a.nao }} não cumpridas{% if a.ocorr %} · ocorrências lançadas{% endif %}</span>
-  </a>
-  {% else %}<p class="nota">Nenhum dia em aberto nas últimas duas semanas.</p>{% endfor %}
+<section class="rdf-caixa" aria-label="Dias por nave">
+  <header><h2>Últimas duas semanas</h2>
+    <span class="leg" style="margin-left:auto"><span><i style="background:#c62828"></i>falta causa</span><span><i style="background:#e0a100"></i>pronto para fechar</span><span><i style="background:#2e7d32"></i>fechado</span><span><i style="background:#9aa3af"></i>tudo concretado, falta fechar</span></span></header>
+  <div class="corpo" style="display:flex;flex-direction:column;gap:8px">
+  {% for nv in NAVES %}{% set ds = abertos|selectattr('nave', 'equalto', nv)|list %}{% if ds %}
+    <div class="fx-linha"><b>{{ NOMES_AREA[nv] }}</b>
+      <div class="fx-chips">{% for a in ds %}
+        {% set cor = 'fx-ok' if a.fechado else 'fx-sem' if a.sem_causa else 'fx-pronto' if a.nao else 'fx-cinza' %}
+        <a class="fx-chip {{ cor }} {{ 'on' if a.dia == r.dia and a.nave == nave }}" href="/rdf/fechamento?dia={{ a.dia }}&nave={{ a.nave }}"
+           title="{{ a.prog }} programadas · {{ a.nao }} não cumpridas{% if a.fechado %} · fechado {{ a.fechado_em }} por {{ a.fechado_por }}{% endif %}">
+          {{ a.dia_txt }}<span>{% if a.fechado %}fechado{% elif a.sem_causa %}{{ a.sem_causa }} sem causa{% elif a.nao %}pronto{% else %}sem falhas{% endif %}</span></a>
+      {% endfor %}</div></div>
+  {% endif %}{% endfor %}
+  {% if not abertos %}<p class="nota" style="margin:0">Sem programa nas naves nas últimas duas semanas.</p>{% endif %}
+  </div>
 </section>
-{% if fechados_l %}<details style="margin:-6px 0 14px"><summary class="nota" style="cursor:pointer">Fechados nas últimas duas semanas ({{ fechados_l|length }})</summary>
-  <div class="fx-dias" style="margin-top:8px">{% for a in fechados_l %}<a class="fx-dia {{ 'on' if a.dia == r.dia and a.nave == nave }}" href="/rdf/fechamento?dia={{ a.dia }}&nave={{ a.nave }}">
-    <span class="t">{{ NOMES_AREA[a.nave] }} · {{ a.dia_txt }}</span><b class="st-ok">fechado {{ a.fechado_em }}</b>
-    <span class="t">{{ a.fechado_por }}{% if a.envio.ok %} · e-mail enviado{% elif a.envio.pedido %} · e-mail na fila{% endif %}</span></a>{% endfor %}</div></details>{% endif %}
 
 {% set nao = r.linhas|rejectattr('feito')|rejectattr('status', 'equalto', 'PENDENTE')|list %}
 <section class="rdf-caixa" aria-label="Peças não cumpridas">
