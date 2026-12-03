@@ -3316,3 +3316,22 @@ def planejar_feriados(dia: str = Form(...), motivo: str = Form(""), acao: str = 
     pl.gravar_feriados(db, fs)
     destino = volta if volta.startswith("/planejar") else "/planejar/rascunhos"
     return _volta(destino, msg=(f"{d:%d/%m} sem produção ({fs[d]})." if acao != "tirar" else f"{d:%d/%m} voltou a ter produção."))
+
+
+@app.get("/rdf/semana", response_class=HTMLResponse)
+def rdf_semana(request: Request, semana: str | None = None, db: Session = Depends(get_db)):
+    from . import rdf
+    seg = rdf.segunda(_data(semana) or rdf.ultimo_dia())
+    s = rdf.resumo_semana(db, seg)
+    return tpl.TemplateResponse(request, "rdf_semana.html", {"s": s, "aba": "semana",
+                                                             "prox_ok": date.fromisoformat(s["prox"]) <= rdf.hoje_prod(), **_rdf_nav(seg)})
+
+
+@app.get("/rdf/semana/pdf")
+def rdf_semana_pdf(semana: str | None = None, db: Session = Depends(get_db)):
+    from . import rdf
+    seg = rdf.segunda(_data(semana) or rdf.ultimo_dia())
+    s = rdf.resumo_semana(db, seg)
+    html = tpl.env.get_template("rdf_semana_pdf.html").render(s=s, NOMES_AREA=rdf.NOMES_AREA, NAVES=rdf.NAVES)
+    return Response(rdf.pdf(html), media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="RDF_resumo_semana_{seg:%d-%m-%Y}.pdf"'})

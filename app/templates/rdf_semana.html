@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% import "_rdf_macros.html" as m with context %}
+{% block titulo %}Resumo semanal RDF | PCP Naves{% endblock %}
+{% block corpo %}
+<div class="rdf">
+{% include "_rdf_nav.html" %}
+{% set t = s.acc.Total %}{% set q = s.q %}{% set ar = s.arm_sem %}
+<div class="rdf-topo">
+  <div>
+    <h1>Resumo gerencial da semana</h1>
+    <p class="sub" style="margin:2px 0 0">{{ s.titulo }} · a partir dos RDFs das Naves 1 a 4 · gerado {{ s.gerado }}</p>
+  </div>
+  <div class="rdf-acoes">
+    <a class="botao sec peq" href="/rdf/semana?semana={{ s.ant }}">‹ Semana anterior</a>
+    {% if prox_ok %}<a class="botao sec peq" href="/rdf/semana?semana={{ s.prox }}">Próxima ›</a>{% endif %}
+    <a class="botao peq" href="/rdf/semana/pdf?semana={{ s.seg }}" target="_blank" rel="noopener">Baixar PDF</a>
+  </div>
+</div>
+{% if s.rdf_esperados and s.rdf_fechados < s.rdf_esperados %}<p class="rdf-aviso">{{ s.rdf_esperados - s.rdf_fechados }} RDF{{ 's' if s.rdf_esperados - s.rdf_fechados > 1 }} da semana ainda não {{ 'foram fechados' if s.rdf_esperados - s.rdf_fechados > 1 else 'foi fechado' }} ({{ s.rdf_abertos|join(', ') }}): os números abaixo podem mudar até o fechamento.</p>{% endif %}
+
+<section class="rdf-kpis" aria-label="Indicadores da semana">
+  <div class="rdf-kpi {{ m.classe(t.ppc) }}"><div class="n">PPC concretagem (peças)</div><b>{{ m.pct(t.ppc) }}</b><div class="d">{{ t.ok }} de {{ t.prog }} programadas no prazo</div></div>
+  <div class="rdf-kpi {{ m.classe(t.ppc_vol) }}"><div class="n">PPC concretagem (m³)</div><b>{{ m.pct(t.ppc_vol) }}</b><div class="d">{{ m.num(t.vok, 1) }} de {{ m.num(t.vprog, 1) }} m³</div></div>
+  <div class="rdf-kpi"><div class="n">Concretado na semana</div><b>{{ m.num(t.vconc, 1) }} m³</b><div class="d">{{ t.nconc }} peças · {{ m.num(t.vfora, 1) }} m³ fora do programa</div></div>
+  <div class="rdf-kpi {{ m.classe(ar.ppc_kg) }}"><div class="n">Nave 4 · PPC armação (kg)</div><b>{{ m.pct(ar.ppc_kg) }}</b><div class="d">{{ m.num(ar.kg_ok, 0) }} de {{ m.num(ar.kg_tot, 0) }} kg da lista</div></div>
+  <div class="rdf-kpi {{ m.classe(q.pct_lib) }}"><div class="n">Liberadas pela qualidade</div><b>{{ m.pct(q.pct_lib) }}</b><div class="d">{{ q.lib }} de {{ q.conc }} concretadas na semana · {{ q.lib_prazo }} até D+2</div></div>
+  <div class="rdf-kpi {{ 'ruim' if s.rdf_fechados < s.rdf_esperados }}"><div class="n">RDFs fechados</div><b>{{ s.rdf_fechados }} de {{ s.rdf_esperados }}</b><div class="d">dias com programa nas naves</div></div>
+</section>
+
+<section class="rdf-caixa" aria-label="Concretagem por nave">
+  <header><h2>Concretagem por nave</h2><span class="meta">programa de referência de cada dia; fora do programa soma volume, não PPC</span></header>
+  <div class="rdf-rol"><table class="rdf-t">
+    <thead><tr><th>Nave</th><th class="n">Programadas</th><th class="n">No prazo</th><th class="n">PPC peças</th><th class="n">PPC m³</th><th class="n">Peças concretadas</th><th class="n">m³ concretado</th><th class="n">m³ fora do programa</th><th class="n">Min. parados</th></tr></thead>
+    <tbody>{% for nv in NAVES + ['Total'] %}{% set a = s.acc[nv] %}<tr{% if nv == 'Total' %} style="font-weight:600"{% endif %}><td>{{ NOMES_AREA.get(nv, nv) }}</td><td class="n">{{ a.prog }}</td><td class="n">{{ a.ok }}</td>
+      <td class="n {{ 'st-ok' if a.ppc is not none and a.ppc >= .9 else 'st-atr' if a.ppc is not none and a.ppc >= .75 else 'st-nao' if a.ppc is not none }}">{{ m.pct(a.ppc) }}</td><td class="n">{{ m.pct(a.ppc_vol) }}</td>
+      <td class="n">{{ a.nconc }}</td><td class="n">{{ m.num(a.vconc, 1) }}</td><td class="n">{{ m.num(a.vfora, 1) }}</td>
+      <td class="n">{% if nv == 'Total' %}{{ s.oc_sem.values()|sum(attribute='min') }}{% else %}{{ s.oc_sem[nv].min }}{% endif %}</td></tr>{% endfor %}
+      <tr><td>Nave 4 · Armação</td><td class="n">{{ ar.n_tot }}</td><td class="n">{{ ar.n_ok }}</td><td class="n">{{ m.pct(ar.ppc_n) }}</td><td class="n" title="PPC em kg">{{ m.pct(ar.ppc_kg) }} kg</td><td class="n">-</td><td class="n">{{ m.num(ar.kg_dia, 0) }} kg armados</td><td class="n">-</td><td class="n">{{ s.oc_sem.ARM.min }}</td></tr>
+    </tbody></table></div>
+</section>
+
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:14px">
+<section class="rdf-caixa" aria-label="Qualidade">
+  <header><h2>Qualidade das peças concretadas na semana</h2><span class="meta">verificação do acabamento no Plannix, situação de hoje</span></header>
+  <table class="rdf-t"><tbody>
+    <tr><td>Concretadas na semana</td><td class="n">{{ q.conc }} peças · {{ m.num(q.m3, 1) }} m³</td></tr>
+    <tr><td>Liberadas pela qualidade</td><td class="n st-ok">{{ q.lib }} ({{ m.pct(q.pct_lib) }})</td></tr>
+    <tr><td>Liberadas até D+2</td><td class="n">{{ q.lib_prazo }} ({{ m.pct(q.pct_prazo) }})</td></tr>
+    <tr><td>Aguardando verificação</td><td class="n st-atr">{{ q.agu }}</td></tr>
+    <tr><td>Pendentes na qualidade</td><td class="n st-atr">{{ q.pend }}</td></tr>
+    <tr><td>Acabamento recusado</td><td class="n st-nao">{{ q.rec }}</td></tr>
+    <tr><td>Acabamento sem bip</td><td class="n">{{ q.sem_bip }}</td></tr>
+    <tr><td>Tempo médio até liberar</td><td class="n">{% if q.tempo is none %}-{% else %}{{ m.num(q.tempo, 1) }} dias{% endif %}</td></tr>
+    <tr><td>Peças com rejeição nova na semana</td><td class="n st-nao">{{ q.rej_novas }}</td></tr>
+    <tr><td>Peças com rejeição tratada na semana</td><td class="n st-ok">{{ q.rej_tratadas }}</td></tr>
+  </tbody></table>
+</section>
+<section class="rdf-caixa" aria-label="Causas">
+  <header><h2>Por que não saiu: causas da semana</h2><span class="meta">peças de concretagem não cumpridas</span></header>
+  <div class="corpo">{% set mx = (s.pareto|map(attribute='n')|max) if s.pareto else 0 %}
+    {% for c in s.pareto %}<div style="display:grid;grid-template-columns:180px 1fr 110px;gap:10px;align-items:center;font-size:13px;margin:4px 0"><span>{{ c.causa }}</span>
+      <span style="background:#eef0f3;border-radius:3px;height:12px;display:block"><span style="display:block;height:12px;border-radius:3px;background:{{ '#c62828' if c.causa == 'Sem causa' else '#1f3a5f' }};width:{{ (100 * c.n / mx)|round(1) if mx else 0 }}%"></span></span>
+      <span style="font-variant-numeric:tabular-nums">{{ c.n }} · {{ m.pct(c.acum, 0) }} acum.</span></div>
+    {% else %}<p class="nota" style="margin:0">Nenhuma peça não cumprida.</p>{% endfor %}
+  </div>
+</section>
+</div>
+
+<section class="rdf-caixa" aria-label="PPC por processo">
+  <header><h2>PPC por processo</h2><span class="meta">semana inteira; o detalhe por dia está no Painel de PPC</span></header>
+  <div class="rdf-rol"><table class="rdf-t"><thead><tr><th>Processo</th><th>Onde mede</th><th class="n">No prazo</th><th class="n">Programado</th><th class="n">PPC</th></tr></thead>
+    <tbody>{% for l in s.linhas %}<tr><td>{{ l.nome }}</td><td><span class="cod" style="display:inline">{{ l.onde }}</span></td><td class="n">{{ m.num(l.ok, 0) }}</td><td class="n">{{ m.num(l.n, 0) }}</td>
+      <td class="n {{ 'st-ok' if l.ppc is not none and l.ppc >= .9 else 'st-atr' if l.ppc is not none and l.ppc >= .75 else 'st-nao' if l.ppc is not none }}">{{ m.pct(l.ppc) }}</td></tr>{% endfor %}</tbody></table></div>
+</section>
+
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:14px">
+<section class="rdf-caixa" aria-label="Atrasadas">
+  <header><h2>Atrasadas concretadas na semana</h2><span class="meta">{{ s.n_reinc }} peças com 2 dias ou mais de atraso sobre a 1ª programação</span></header>
+  <div class="rdf-rol" style="max-height:300px;overflow:auto"><table class="rdf-t"><thead><tr><th>Peça</th><th>1ª programação</th><th>Concretada</th><th class="n">Atraso</th></tr></thead>
+    <tbody>{% for x in s.reincidentes %}<tr><td><b>{{ x.peca }}</b><span class="cod">{{ x.codigo }}</span></td><td>{{ x.programada }}</td><td>{{ x.concretada }}</td><td class="n st-nao">{{ x.atraso }} d</td></tr>
+    {% else %}<tr><td colspan="4" style="color:var(--suave)">Nenhuma.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+<section class="rdf-caixa" aria-label="Ocorrências">
+  <header><h2>Ocorrências lançadas</h2><span class="meta">paradas, faltas e alugados do fechamento</span></header>
+  <div class="corpo" style="font-size:13px">{% set tem = namespace(v=false) %}
+    {% for nv in NAVES + ['ARM'] %}{% set o = s.oc_sem[nv] %}{% if o.paradas or o.faltas or o.alugados or o.obs %}{% set tem.v = true %}
+      <p style="margin:0 0 8px"><b>{{ NOMES_AREA[nv] }}</b>{% if o.min %} · {{ o.min }} min parados{% endif %}<br>
+      {% if o.paradas %}<span class="cod" style="display:inline">Paradas:</span> {{ o.paradas|join('; ') }}<br>{% endif %}
+      {% if o.faltas %}<span class="cod" style="display:inline">Faltas:</span> {{ o.faltas|join('; ') }}<br>{% endif %}
+      {% if o.alugados %}<span class="cod" style="display:inline">Alugados:</span> {{ o.alugados|join('; ') }}<br>{% endif %}
+      {% if o.obs %}<span class="cod" style="display:inline">Obs.:</span> {{ o.obs|join('; ') }}{% endif %}</p>{% endif %}{% endfor %}
+    {% if not tem.v %}<p class="nota" style="margin:0">Nenhuma ocorrência lançada na semana.</p>{% endif %}
+  </div>
+</section>
+</div>
+{% if s.disciplina.n %}<p class="nota">Disciplina de bip: {{ m.pct(s.disciplina.pct) }} dos bips registrados no mesmo turno da etapa ({{ s.disciplina.mesmo }} de {{ s.disciplina.n }}).</p>{% endif %}
+</div>
+{% endblock %}

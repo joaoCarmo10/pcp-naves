@@ -463,11 +463,11 @@ def producao(db: Session, d: date, nave: str = "", pre: tuple | None = None) -> 
                     "mudou": bool(vig and vig.id != ref.id), "vig": vig.nome if vig and vig.id != ref.id else ""}
     ls = [l for l in todas if not nave or l.item.nave == nave]
     cods_dia = {l.item.codigo for l in todas if l.item.codigo} | {l.troca for l in todas if l.troca}
-    bp = bips(db, {l.item.codigo for l in ls})
+    bp = bips(db, {l.item.codigo for l in ls} | {l.troca for l in ls if l.troca})
     eqs = equipes(db)
     arm_app = {a.codigo: local(a.armado_em) for a in db.scalars(select(Armacao).where(Armacao.codigo.in_({l.item.codigo for l in ls if l.item.codigo})))}
     rej: dict[str, list] = defaultdict(list)
-    for x in db.scalars(select(Rejeicao).where(Rejeicao.codigo.in_({l.item.codigo for l in ls if l.item.codigo})).order_by(Rejeicao.data)):
+    for x in db.scalars(select(Rejeicao).where(Rejeicao.codigo.in_({l.item.codigo for l in ls if l.item.codigo} | {l.troca for l in ls if l.troca})).order_by(Rejeicao.data)):
         rej[x.codigo].append(x)
     esp = itens_espelho(db, ref, vig, d) if ref else {}
     ocup = _formas_ocupadas(d, antes)
@@ -475,6 +475,8 @@ def producao(db: Session, d: date, nave: str = "", pre: tuple | None = None) -> 
     from . import autodoc
     ad_idx = autodoc.indice(db)
     obra_id = {o.nome: o.id for o in db.scalars(select(Obra))}
+    trocas = {l.troca for l in ls if l.troca}
+    pecas_troca = {p.codigo: p for p in db.scalars(select(Peca).where(Peca.codigo.in_(trocas)))} if trocas else {}
     # linhas do programa (uma por item; peças iguais na mesma fôrma ficam juntas na tela)
     for l in ls:
         i, p = l.item, l.peca
@@ -491,8 +493,11 @@ def producao(db: Session, d: date, nave: str = "", pre: tuple | None = None) -> 
         else:
             sit = "não concretou"
         ap = l.ap if (l.ap and l.ap.causa) else (esp[i.id].apontamento if i.id in esp and esp[i.id].apontamento else l.ap)
-        lib = liberacao(p, autodoc.de(ad_idx, p.obra_id if p else obra_id.get(i.obra), i.peca), {**cad, "_lidas": lidas},
-                        rej.get(i.codigo, []), bp.get(i.codigo, {}).get("ACABAMENTO", []) if i.codigo else None)
+        # peça idêntica concretada no lugar: a liberação é a da que foi feita
+        cod_lib = l.troca or i.codigo
+        p_lib = pecas_troca.get(l.troca) if l.troca else p
+        lib = liberacao(p_lib, autodoc.de(ad_idx, p.obra_id if p else obra_id.get(i.obra), i.peca), {**cad, "_lidas": lidas},
+                        rej.get(cod_lib, []), bp.get(cod_lib, {}).get("ACABAMENTO", []) if cod_lib else None)
         sug_c, sug_d = ("", "")
         if not feito and l.status != "PENDENTE":
             sug_c, sug_d = sugerir(l, cad, rej.get(i.codigo, []), ocup.get(i.forma, ""), lib)
@@ -945,11 +950,43 @@ def painel(db: Session, seg: date) -> dict:
 
     causas: Counter = Counter()
     causas_nave: dict[str, Counter] = defaultdict(Counter)
+    # acumulado da semana (resumo gerencial): concretagem por nave, ocorrências e armação
+    acc = {nv: {"prog": 0, "ok": 0, "vprog": 0.0, "vok": 0.0, "vconc": 0.0, "vfora": 0.0, "nfora": 0, "nconc": 0}
+           for nv in NAVES + ["Total"]}
+    oc_sem = {nv: {"min": 0, "paradas": [], "faltas": [], "alugados": [], "obs": []} for nv in NAVES + [ARM]}
+    arm_sem = {"kg_ok": 0.0, "kg_tot": 0.0, "n_ok": 0, "n_tot": 0, "kg_dia": 0.0}
+    dias_prod = 0
     pre = linhas_periodo(db, dias[0], min(dias[-1], hoje))
     for d in dias:
         if d > hoje:
             continue
         r = producao(db, d, "", pre.get(d))
+        dias_prod += 1 if r["linhas"] else 0
+        if not r["em_andamento"]:
+            for x in r["linhas"]:
+                if x["status"] in ("SEM INFORMAÇÃO", "PENDENTE"):
+                    continue
+                for k in (x["nave"], "Total"):
+                    if k not in acc:
+                        continue
+                    a_ = acc[k]
+                    a_["prog"] += x["qtd"]
+                    a_["vprog"] += x["m3"]
+                    if x["status"] == "NO PRAZO":
+                        a_["ok"] += x["qtd"]
+                        a_["vok"] += x["m3"]
+                        if x["situacao"] == "concretou":
+                            a_["vconc"] += x["m3"]
+                            a_["nconc"] += x["qtd"]
+            for x in r["fora"]:
+                for k in (x["nave"], "Total"):
+                    if k in acc:
+                        acc[k]["vfora"] += x["m3"]
+                        acc[k]["nfora"] += 1
+                        acc[k]["vconc"] += x["m3"]
+                        acc[k]["nconc"] += 1
+        for nv, o in (r.get("ocorrencias") or {}).items():
+            _soma_oc(oc_sem.get(nv), o, d)
         por_nave: dict[str, list] = defaultdict(list)
         for x in r["linhas"]:
             por_nave[x["nave"]].append(x)
@@ -971,7 +1008,14 @@ def painel(db: Session, seg: date) -> dict:
             pend = any(x["status"] == "PENDENTE" for x in xs)
             cel("CONC_" + nv, f"Concretagem {nv}", "peças no prazo", d, sum(x["qtd"] for x in xs if x["status"] == "NO PRAZO"),
                 sum(x["qtd"] for x in xs), f"/rdf/producao?dia={d.isoformat()}&nave={nv}", andamento=pend)
-        a = armacao(db, d)
+        a = armacao(db, d, leve=True)
+        rd_a = rdf_dia(db, d, ARM)
+        if rd_a:
+            _soma_oc(oc_sem[ARM], rd_a.ocorrencias or {}, d)
+        if not a["em_andamento"]:
+            for k in ("kg_ok", "kg_tot", "n_ok", "n_tot"):
+                arm_sem[k] += a["kpi"][k] or 0
+            arm_sem["kg_dia"] += sum(e["kg"] for e in a["equipes"])
         if a["kpi"]["kg_tot"]:
             cel("ARM_KG", "Nave 4 · Armação (lista do armador)", "kg bipado no dia", d, a["kpi"]["kg_ok"], a["kpi"]["kg_tot"],
                 f"/rdf/armacao?dia={d.isoformat()}", andamento=a["em_andamento"])
@@ -1011,7 +1055,13 @@ def painel(db: Session, seg: date) -> dict:
     bs = [(b.quando, b.registro) for b in db.scalars(select(EtapaBip).where(EtapaBip.quando >= ini, EtapaBip.quando < fim))]
     com_reg = [(q, rg) for q, rg in bs if rg]
     mesmo = sum(1 for q, rg in com_reg if dia_prod(q) == dia_prod(rg))
+    for a_ in acc.values():
+        a_["ppc"] = a_["ok"] / a_["prog"] if a_["prog"] else None
+        a_["ppc_vol"] = a_["vok"] / a_["vprog"] if a_["vprog"] else None
+    arm_sem["ppc_kg"] = arm_sem["kg_ok"] / arm_sem["kg_tot"] if arm_sem["kg_tot"] else None
+    arm_sem["ppc_n"] = arm_sem["n_ok"] / arm_sem["n_tot"] if arm_sem["n_tot"] else None
     return {"seg": seg.isoformat(), "titulo": f"Semana de {f_d(dias[0])} a {dias[-1]:%d/%m/%Y}",
+            "acc": acc, "oc_sem": oc_sem, "arm_sem": arm_sem, "dias_prod": dias_prod,
             "dias": [{"iso": d.isoformat(), "txt": f"{DIAS[d.weekday()][:3].capitalize()} {d.day}", "futuro": d > hoje} for d in dias],
             "linhas": linhas, "pareto": pareto, "reincidentes": reinc[:20], "n_reinc": len(reinc),
             "disciplina": {"n": len(com_reg), "mesmo": mesmo, "pct": (mesmo / len(com_reg)) if com_reg else None},
@@ -1072,3 +1122,71 @@ def email_enviado(db: Session, ident: str, ok: bool, erro: str) -> bool:
             db.commit()
             return True
     return False
+
+
+def _soma_oc(dest: dict | None, o: dict, d: date) -> None:
+    if dest is None or not o:
+        return
+    try:
+        dest["min"] += int(o.get("parada_min") or 0)
+    except ValueError:
+        pass
+    for k, campo in (("paradas", "parada_equip"), ("faltas", "faltas"), ("alugados", "alugados"), ("obs", "obs")):
+        if o.get(campo):
+            dest[k].append(f"{d:%d/%m}: {o[campo]}" + (f" ({o.get('parada_min')} min)" if k == "paradas" and o.get("parada_min") else ""))
+
+
+def qualidade_semana(db: Session, seg: date) -> dict:
+    """Peças concretadas na semana e a liberação delas pela qualidade (verificação do acabamento no Plannix), mais as
+    rejeições abertas e tratadas na semana (mesmo critério do módulo Qualidade)."""
+    from . import qualidade as ql
+    fim = seg + timedelta(days=5)
+    conc = list(db.scalars(select(Peca).where(Peca.data_fabricacao >= seg, Peca.data_fabricacao <= fim)))
+    bp = bips(db, {p.codigo for p in conc})
+    lib, lib_prazo, pend, agu, rec, sem_bip, tempos = 0, 0, 0, 0, 0, 0, []
+    for p in conc:
+        ac = [b for b in bp.get(p.codigo, {}).get("ACABAMENTO", []) if b.quando]
+        libs = [b for b in ac if b.verif == "L"]
+        if libs:
+            dl = min((b.data_verif or b.quando) for b in libs).date()
+            lib += 1
+            tempos.append((dl - p.data_fabricacao).days)
+            if dl <= p.data_fabricacao + timedelta(days=2):
+                lib_prazo += 1
+            continue
+        ult = max(ac, key=lambda b: (b.data_verif or b.quando)) if ac else None
+        if not ult:
+            sem_bip += 1
+        elif ult.verif == "R":
+            rec += 1
+        elif ult.verif == "P":
+            pend += 1
+        else:
+            agu += 1
+    ini, fim_dt = datetime.combine(seg, time(0)), datetime.combine(fim + timedelta(days=1), time(0))
+    novas = {x.codigo for x in db.scalars(select(Rejeicao).where(Rejeicao.data >= ini, Rejeicao.data < fim_dt)) if ql.valida(x) and x.origem != "RECUSA"}
+    tratadas = {x.codigo for x in db.scalars(select(Rejeicao).where(Rejeicao.data_liberada >= ini, Rejeicao.data_liberada < fim_dt)) if ql.valida(x)}
+    n = len(conc)
+    return {"conc": n, "m3": round(sum(p.volume or 0 for p in conc), 2), "lib": lib, "pct_lib": lib / n if n else None,
+            "lib_prazo": lib_prazo, "pct_prazo": lib_prazo / n if n else None, "pend": pend, "agu": agu, "rec": rec,
+            "sem_bip": sem_bip, "tempo": (sum(tempos) / len(tempos)) if tempos else None,
+            "rej_novas": len(novas), "rej_tratadas": len(tratadas)}
+
+
+def resumo_semana(db: Session, seg: date) -> dict:
+    """Resumo gerencial da semana a partir dos RDFs: concretagem por nave, armação (Nave 4), qualidade, causas,
+    atrasadas, ocorrências e disciplina de fechamento."""
+    p = painel(db, seg)
+    dias = [seg + timedelta(days=k) for k in range(6)]
+    fechados = {(x.dia, x.area) for x in db.scalars(select(RDFDia).where(RDFDia.dia >= dias[0], RDFDia.dia <= dias[-1],
+                                                                           RDFDia.fechado_em.is_not(None)))}
+    esperados = set()
+    for l in p["linhas"]:
+        for iso, c in l["dias"].items():
+            if l["chave"].startswith("CONC_") and not c["andamento"] and c["n"]:
+                esperados.add((date.fromisoformat(iso), l["chave"][5:]))
+            if l["chave"] == "ARM_KG" and not c["andamento"] and c["n"]:
+                esperados.add((date.fromisoformat(iso), ARM))
+    return {**p, "q": qualidade_semana(db, seg), "rdf_fechados": len(esperados & fechados), "rdf_esperados": len(esperados),
+            "rdf_abertos": sorted((f"{NOMES_AREA.get(a, a)} {d:%d/%m}" for d, a in esperados - fechados)),
+            "gerado": f_dh(agora())}

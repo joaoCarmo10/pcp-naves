@@ -1,0 +1,30 @@
+{%- macro pct(v) %}{% if v is none %}-{% else %}{{ '%.1f' | format(v * 100) | replace('.', ',') }}%{% endif %}{% endmacro -%}
+{%- macro num(v, c=1) %}{% if v is none %}-{% else %}{{ '{:,.{}f}'.format(v, c).replace(',', 'X').replace('.', ',').replace('X', '.') }}{% endif %}{% endmacro -%}
+{% set t = s.acc.Total %}{% set q = s.q %}{% set ar = s.arm_sem %}
+<h1>Resumo gerencial da semana · RDF</h1>
+<p class="s">{{ s.titulo }} · Naves 1 a 4 · gerado {{ s.gerado }} · RDFs fechados: {{ s.rdf_fechados }} de {{ s.rdf_esperados }}{% if s.rdf_abertos %} (abertos: {{ s.rdf_abertos|join(', ') }}){% endif %}</p>
+<table><tr>
+<td><span class="s">PPC concretagem (peças)</span><br><span class="k">{{ pct(t.ppc) }}</span><br><span class="s">{{ t.ok }} de {{ t.prog }}</span></td>
+<td><span class="s">PPC concretagem (m³)</span><br><span class="k">{{ pct(t.ppc_vol) }}</span></td>
+<td><span class="s">Concretado</span><br><span class="k">{{ num(t.vconc) }} m³</span><br><span class="s">{{ t.nconc }} peças</span></td>
+<td><span class="s">Nave 4 · PPC armação (kg)</span><br><span class="k">{{ pct(ar.ppc_kg) }}</span></td>
+<td><span class="s">Liberadas pela qualidade</span><br><span class="k">{{ pct(q.pct_lib) }}</span><br><span class="s">{{ q.lib }} de {{ q.conc }}</span></td>
+</tr></table>
+<h2>Concretagem por nave</h2>
+<table><tr><th>Nave</th><th>Programadas</th><th>No prazo</th><th>PPC peças</th><th>PPC m³</th><th>Peças concretadas</th><th>m³ concretado</th><th>m³ fora do programa</th><th>Min. parados</th></tr>
+{% for nv in NAVES + ['Total'] %}{% set a = s.acc[nv] %}<tr><td>{{ NOMES_AREA.get(nv, nv) }}</td><td>{{ a.prog }}</td><td>{{ a.ok }}</td><td>{{ pct(a.ppc) }}</td><td>{{ pct(a.ppc_vol) }}</td><td>{{ a.nconc }}</td><td>{{ num(a.vconc) }}</td><td>{{ num(a.vfora) }}</td><td>{% if nv == 'Total' %}{{ s.oc_sem.values()|sum(attribute='min') }}{% else %}{{ s.oc_sem[nv].min }}{% endif %}</td></tr>{% endfor %}
+<tr><td>Nave 4 · Armação</td><td>{{ ar.n_tot }}</td><td>{{ ar.n_ok }}</td><td>{{ pct(ar.ppc_n) }}</td><td>{{ pct(ar.ppc_kg) }} (kg)</td><td>-</td><td>{{ num(ar.kg_dia, 0) }} kg armados</td><td>-</td><td>{{ s.oc_sem.ARM.min }}</td></tr>
+</table>
+<h2>Qualidade das concretadas na semana</h2>
+<table><tr><th>Concretadas</th><th>Liberadas</th><th>Até D+2</th><th>Aguardando</th><th>Pendentes</th><th>Recusadas</th><th>Sem bip</th><th>Tempo médio</th><th>Rejeições novas</th><th>Tratadas</th></tr>
+<tr><td>{{ q.conc }} ({{ num(q.m3) }} m³)</td><td>{{ q.lib }} ({{ pct(q.pct_lib) }})</td><td>{{ q.lib_prazo }}</td><td>{{ q.agu }}</td><td>{{ q.pend }}</td><td>{{ q.rec }}</td><td>{{ q.sem_bip }}</td><td>{% if q.tempo is none %}-{% else %}{{ num(q.tempo) }} d{% endif %}</td><td>{{ q.rej_novas }}</td><td>{{ q.rej_tratadas }}</td></tr></table>
+<h2>PPC por processo</h2>
+<table><tr><th>Processo</th><th>Onde mede</th><th>No prazo</th><th>Programado</th><th>PPC</th></tr>
+{% for l in s.linhas %}<tr><td>{{ l.nome }}</td><td>{{ l.onde }}</td><td>{{ num(l.ok, 0) }}</td><td>{{ num(l.n, 0) }}</td><td>{{ pct(l.ppc) }}</td></tr>{% endfor %}</table>
+<h2>Causas das não cumpridas</h2>
+<table><tr><th>Causa</th><th>Peças</th><th>Acumulado</th></tr>{% for c in s.pareto %}<tr><td>{{ c.causa }}</td><td>{{ c.n }}</td><td>{{ pct(c.acum) }}</td></tr>{% else %}<tr><td colspan="3">Nenhuma.</td></tr>{% endfor %}</table>
+<h2>Atrasadas concretadas na semana ({{ s.n_reinc }})</h2>
+<table><tr><th>Peça</th><th>Código</th><th>1ª programação</th><th>Concretada</th><th>Atraso</th></tr>{% for x in s.reincidentes %}<tr><td>{{ x.peca }}</td><td>{{ x.codigo }}</td><td>{{ x.programada }}</td><td>{{ x.concretada }}</td><td>{{ x.atraso }} d</td></tr>{% endfor %}</table>
+<h2>Ocorrências</h2>
+{% for nv in NAVES + ['ARM'] %}{% set o = s.oc_sem[nv] %}{% if o.paradas or o.faltas or o.alugados or o.obs %}<p><b>{{ NOMES_AREA[nv] }}</b>{% if o.min %} · {{ o.min }} min parados{% endif %}: {{ (o.paradas + o.faltas + o.alugados + o.obs)|join('; ') }}</p>{% endif %}{% endfor %}
+<p class="s">PCP Naves · RDF: bips e fichas do Plannix, causas e ocorrências lançadas pela Produção ou PCP.</p>

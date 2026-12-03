@@ -2260,6 +2260,12 @@ def test_rdf_producao_fechamento_e_email(cliente):
     assert n3["dias"]["2026-11-25"]["ppc"] == 0.5
     assert {c["causa"] for c in pn["pareto"]} >= {"Armação", "Fôrma"}
     assert "PPC por processo" in cliente.get("/rdf/painel?semana=2026-11-23").text
+    rs = rdf.resumo_semana(SessionLocal(), date(2026, 11, 23))
+    assert rs["acc"]["N3"]["prog"] == 5 and rs["acc"]["N3"]["ok"] == 2 and rs["q"]["conc"] == 3 and rs["q"]["lib"] == 1
+    assert rs["arm_sem"]["kg_ok"] == 200.0 and rs["rdf_fechados"] >= 1
+    hs = cliente.get("/rdf/semana?semana=2026-11-23").text
+    assert "Resumo gerencial da semana" in hs and "Liberadas pela qualidade" in hs and "Nave 4" in hs
+    assert cliente.get("/rdf/semana/pdf?semana=2026-11-23").content[:4] == b"%PDF"
     # reabrir
     assert cliente.post("/rdf/reabrir", json={"dia": "2026-11-25", "area": "N3"}).json()["ok"]
     assert SessionLocal().scalar(select(RDFDia).where(RDFDia.area == "N3")).retrato is None
