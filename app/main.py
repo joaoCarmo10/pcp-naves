@@ -30,7 +30,7 @@ from . import premissas as pm
 from . import replanejar as rp
 from . import acesso, armacao as arm, autodoc, cadastro as cad, formas as fm, pecas_tab as ptab, pxr_rel as pxr, planejar as pl, plannix, plantas, programacao as pg
 from .db import DADOS_EFEMEROS, DATA_DIR, Base, SessionLocal, engine, get_db, migrar
-from .models import Acessorio, MovAcessorio, Rejeicao, Apontamento, Auditoria, CadastroPeca, Config, DesenhoAutodoc, Divulgacao, Forma, Perfil, Usuario, Importacao, ItemProg, Obra, Peca, Planta, Premissa, RevisaoProg
+from .models import Acessorio, MovAcessorio, RDFDia, Rejeicao, Apontamento, Auditoria, CadastroPeca, Config, DesenhoAutodoc, Divulgacao, Forma, Perfil, Usuario, Importacao, ItemProg, Obra, Peca, Planta, Premissa, RevisaoProg
 from .status import (CORES, LEGENDA, LEGENDA_UNID, atribuir_obra, chave_natural, desenhadas, por_produto, resumo,
                      status_da_obra, status_folha, tipos_da_folha, unidades_da_obra)
 
@@ -2989,7 +2989,8 @@ def rdf_producao(request: Request, dia: str | None = None, nave: str = "", db: S
             ajuste = {"ppc": b, "no_prazo": vivo["kpi"]["no_prazo"], "prog": vivo["kpi"]["prog"]}
     else:
         r = rdf.producao(db, d, nave)
-    return tpl.TemplateResponse(request, "rdf_producao.html", {"r": r, "fech": x if x and x.fechado_em else None,
+    fechadas = {y.area for y in db.scalars(select(RDFDia).where(RDFDia.dia == d, RDFDia.fechado_em.is_not(None)))}
+    return tpl.TemplateResponse(request, "rdf_producao.html", {"r": r, "fech": x if x and x.fechado_em else None, "fechadas": fechadas,
                                                                 "fech_em": rdf.f_dh(rdf.local(x.fechado_em)) if x and x.fechado_em else "",
                                                                 "ajuste": ajuste, "aba": "producao", **_rdf_nav(d, nave)})
 

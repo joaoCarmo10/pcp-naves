@@ -2,6 +2,7 @@
 {% import "_rdf_macros.html" as m with context %}
 {% block titulo %}RDF {{ r.nave_txt }} {{ d.strftime('%d/%m') }} | PCP Naves{% endblock %}
 {% block corpo %}
+{% set ed = request.state.nivel_pagina is not defined or request.state.nivel_pagina >= 2 %}
 <div class="rdf">
 {% include "_rdf_nav.html" %}
 <div class="rdf-topo">
@@ -12,7 +13,7 @@
   <div class="rdf-acoes">
     {% if fech %}<span class="rdf-pill ok">Fechado por {{ fech.fechado_por }} · {{ fech_em }}</span>
     {% elif r.em_andamento %}<span class="rdf-pill and">Dia em andamento</span>
-    {% elif nave %}<span class="rdf-pill">Aberto · {{ r.kpi.sem_causa }} sem causa</span>{% endif %}
+    {% elif nave %}<span class="rdf-pill" id="pdPill">Aberto · {{ r.kpi.sem_causa }} sem causa</span>{% endif %}
     <a class="botao sec peq" href="/rdf/pdf?dia={{ r.dia }}{% if nave %}&nave={{ nave }}{% endif %}" target="_blank" rel="noopener">Baixar PDF</a>
     {% if nave and not r.em_andamento %}<a class="botao peq" href="/rdf/fechamento?dia={{ r.dia }}&nave={{ nave }}">{{ 'Ver fechamento' if fech else 'Justificar e fechar' }}</a>{% endif %}
   </div>
@@ -56,7 +57,7 @@
   <header><h2>Programado × realizado</h2><span class="meta">etapas pelo bip do Plannix · causa sugerida pelo app e confirmada pela Produção ou PCP</span></header>
   <div class="rdf-rol"><table class="rdf-t">
     <thead><tr><th>Peça</th><th>Obra · tipo</th>{% if not nave %}<th>Nave</th>{% endif %}<th>Fôrma</th><th class="n">m³</th>
-      <th title="Corte e dobra · Armação · Fôrma · Concretagem · Acabamento · Liberação">Cadeia</th><th>Situação</th><th>Causa</th><th>Ação · responsável</th></tr></thead>
+      <th title="Corte e dobra · Armação · Fôrma · Concretagem · Acabamento · Liberação">Cadeia</th><th>Situação</th><th style="min-width:230px">Causa</th><th style="min-width:180px">Ação · responsável</th></tr></thead>
     <tbody>
     {% for x in r.linhas %}
       <tr class="{{ 'fraco' if x.feito and not x.causa }}">
@@ -67,10 +68,22 @@
         <td class="n">{{ m.num(x.m3, 3) }}</td>
         <td>{% if x.cadeia %}<span class="cad">{% for et, nome, off in CADEIA %}{% set c = x.cadeia.get(et) %}<span><i class="{{ c.st }}" title="{{ nome }} (prazo {{ c.prazo }}): {{ {'ok':'no prazo','atraso':'atrasada','falta':'sem bip','aguarda':'aguardando','sd':'sem dado','conf':'feita, data a confirmar','na':'-'}[c.st] }}{% if c.quando %} · {{ c.quando }}{% endif %}{% if c.equipe %} · {{ c.equipe }}{% endif %}{% if c.fonte %} · {{ c.fonte }}{% endif %}"></i><small>{{ CURTO[et] }}</small></span>{% endfor %}</span>{% else %}<span class="cod">sem código</span>{% endif %}</td>
         <td class="{{ 'st-ok' if x.status == 'NO PRAZO' else 'st-and' if x.status in ('PENDENTE', 'DATA A CONFIRMAR') else 'st-atr' if x.status == 'COM ATRASO' else 'st-nao' }}">{{ x.situacao }}{% if x.equipe and x.feito %}<span class="cod">{{ x.equipe }}</span>{% endif %}</td>
+        {% set editavel = ed and not fech and not r.em_andamento and x.item_id and not x.feito and x.status != 'PENDENTE' and x.nave not in fechadas %}
+        {% if editavel %}
+        <td class="jus" data-item="{{ x.item_id }}" data-salvo="{{ 1 if x.causa else 0 }}">
+          <span class="sug" {% if x.causa or not x.sug_causa %}hidden{% endif %}>sugerida pelo app (confirme)</span>
+          <select name="causa" aria-label="Causa da {{ x.peca }}"><option value="">Selecione a causa</option>
+            {% set atual = x.causa or x.sug_causa %}{% for c in CAUSAS %}<option {{ 'selected' if c == atual }}>{{ c }}</option>{% endfor %}</select>
+          <input name="detalhe" aria-label="Detalhe da {{ x.peca }}" value="{{ x.detalhe or (x.sug_detalhe if not x.causa else '') }}" placeholder="o que aconteceu" style="margin-top:4px"></td>
+        <td class="jus2"><input name="acao" aria-label="Ação da {{ x.peca }}" value="{{ x.acao }}" placeholder="ação, ex.: reprogramar">
+          <input name="resp" aria-label="Responsável da {{ x.peca }}" value="{{ x.resp }}" placeholder="responsável" style="margin-top:4px">
+          <span class="fx-salvo" {% if not x.causa %}hidden{% endif %}>salvo</span></td>
+        {% else %}
         <td>{% if x.causa %}<strong>{{ x.causa }}</strong>{% if x.detalhe %}<span class="cod">{{ x.detalhe }}</span>{% endif %}
             {% elif x.sug_causa %}<span class="sug">sugerida: {{ x.sug_causa }}</span><span class="cod">{{ x.sug_detalhe }}</span>
             {% elif not x.feito and x.status != 'PENDENTE' %}<span class="st-atr">sem causa</span>{% endif %}</td>
         <td>{{ x.acao }}{% if x.resp %}<span class="cod">{{ x.resp }}</span>{% endif %}</td>
+        {% endif %}
       </tr>
     {% else %}
       <tr><td colspan="9" style="color:var(--suave);padding:16px">Nada programado para {{ r.nave_txt|lower }} neste dia.</td></tr>
@@ -110,6 +123,34 @@
   </div>
 </section>
 {% if 'ARMACAO' not in r.lidas %}<p class="nota">Bips das etapas ainda não lidos do Plannix: corte e armação vêm da hora do “all data”; fôrma, acabamento e liberação aparecem quando o notebook rodar o etapas.sql.</p>{% endif %}
-<p class="nota">Gerado em {{ r.gerado }}. Bip e fichas continuam no Plannix; o app só lê.</p>
+<p class="nota">Gerado em {{ r.gerado }}. Bip e fichas continuam no Plannix; o app só lê. A causa, a ação e o responsável lançados aqui ficam gravados no banco (os mesmos do programado x realizado) e salvam sozinhos ao mudar o campo.</p>
+<p class="nota" id="pdMsg" style="color:#b3261e"></p>
 </div>
+<style>.fx-salvo{font-size:11px;color:#2e7d32;display:block;margin-top:3px} td.jus select,td.jus input,td.jus2 input{font-size:12px;padding:4px 6px;width:100%}</style>
+<script>
+(() => {
+  const msg = document.getElementById("pdMsg"), pill = document.getElementById("pdPill");
+  async function post(url, body) {
+    const r = await fetch(url, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify(body)});
+    const j = await r.json().catch(() => ({ok: false, erro: "Falha de comunicação."}));
+    if (!r.ok || !j.ok) throw new Error(j.erro || "Erro ao gravar.");
+    return j;
+  }
+  const tds = [...document.querySelectorAll("td.jus")];
+  for (const td of tds) {
+    const tr = td.closest("tr");
+    for (const el of tr.querySelectorAll("td.jus select, td.jus input, td.jus2 input")) el.addEventListener("change", async () => {
+      const v = n => tr.querySelector(`[name=${n}]`).value;
+      try {
+        await post("/rdf/justificar", {item_id: +td.dataset.item, causa: v("causa"), detalhe: v("detalhe"), acao: v("acao"), resp: v("resp")});
+        td.dataset.salvo = v("causa") ? 1 : 0;
+        const s = td.querySelector(".sug"); if (s) s.hidden = true;
+        tr.querySelector(".fx-salvo").hidden = !v("causa");
+        msg.textContent = "";
+        if (pill) pill.textContent = `Aberto · ${tds.filter(t => t.dataset.salvo !== "1").length} sem causa`;
+      } catch (e) { msg.textContent = e.message; }
+    });
+  }
+})();
+</script>
 {% endblock %}

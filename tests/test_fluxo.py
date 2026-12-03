@@ -2179,6 +2179,7 @@ def test_rdf_producao_fechamento_e_email(cliente):
     h = cliente.get("/rdf/producao?dia=2026-11-25&nave=N3").text
     assert "Relatório diário de fabricação" in h and "50,0%" in h and "trocada pela 1001" in h and "Fora do programa" in h
     assert "revisada depois do início do turno" in h
+    assert h.count('class="jus"') == 2 and "sugerida pelo app (confirme)" in h          # causa lançada direto no RDF
 
     # fechamento: não fecha sem causa; causa vale na referência e na vigente
     hf = cliente.get("/rdf/fechamento?dia=2026-11-25&nave=N3").text
@@ -2201,7 +2202,8 @@ def test_rdf_producao_fechamento_e_email(cliente):
     assert x.fechado_em and x.retrato["kpi"]["ppc"] == 0.5 and x.envio["pedido"]
     assert cliente.post("/rdf/justificar", json={"item_id": it7.id, "causa": "Fôrma"}).status_code == 400   # dia fechado
     h = cliente.get("/rdf/producao?dia=2026-11-25&nave=N3").text
-    assert "Fechado por" in h and "40 min" in h
+    assert "Fechado por" in h and "40 min" in h and 'class="jus"' not in h
+    assert 'class="jus"' not in cliente.get("/rdf/producao?dia=2026-11-25").text           # nave fechada: Todas também bloqueia
     assert cliente.get("/rdf/pdf?dia=2026-11-25&nave=N3").content[:4] == b"%PDF"
     e = cliente.get("/api/email/pendente", headers={"Authorization": "Bearer tk"}).json()
     assert e["enviar"] and e["id"].startswith("rdf-") and e["para"] == ["pcp@x.com"] and "Nave 3" in e["assunto"]
