@@ -16,9 +16,9 @@
 
 <section class="rdf-kpis" aria-label="Indicadores da qualidade">
   <div class="rdf-kpi {{ m.classe(q.kpi.ppc) }}"><div class="n">PPC liberação (D+2)</div><b>{{ m.pct(q.kpi.ppc) }}</b>
-    <div class="d">{{ q.kpi.lib }} de {{ q.kpi.conc }} concretadas em {{ q.alvo }} com acabamento liberado até hoje</div></div>
+    <div class="d">{% if q.tem_verif %}{{ q.kpi.lib }} de {{ q.kpi.conc }} concretadas em {{ q.alvo }} com acabamento liberado até o dia{% else %}{{ q.kpi.conc }} concretadas em {{ q.alvo }}; a liberação chega com a leitura dos bips{% endif %}</div></div>
   <div class="rdf-kpi"><div class="n">Verificações no dia</div><b>{{ q.kpi.fichas }}</b><div class="d">liberadas ou recusadas no Plannix</div></div>
-  <div class="rdf-kpi {{ 'ruim' if q.kpi.nc_abertas }}"><div class="n">Peças com rejeição em aberto</div><b>{{ q.kpi.nc_abertas }}</b><div class="d">todas as obras ativas</div></div>
+  <div class="rdf-kpi {{ 'ruim' if q.kpi.nc_abertas }}"><div class="n">Peças com rejeição em aberto</div><b>{{ q.kpi.nc_abertas }}</b><div class="d">mesmo critério do módulo Qualidade</div></div>
   <div class="rdf-kpi"><div class="n">Tempo até liberar</div><b>{% if q.kpi.tempo is none %}-{% else %}{{ m.num(q.kpi.tempo, 1) }} dias{% endif %}</b><div class="d">da concretagem à liberação, últimos 14 dias</div></div>
 </section>
 

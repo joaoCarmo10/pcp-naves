@@ -327,7 +327,8 @@ def cadeia_peca(p: Peca | None, d: date, bp: dict, lidas: set, armada_app: datet
 def sugerir(l, cad: dict, rej: list[Rejeicao], forma_ocupada: str) -> tuple[str, str]:
     """Causa provável de a peça não ter concretado, pela primeira etapa que falhou. ('', '') = sem sugestão."""
     d = l.item.data
-    abertas = [r for r in rej if not r.liberada and r.data and r.data.date() <= d]
+    from .qualidade import valida
+    abertas = [r for r in rej if valida(r) and r.origem != "RECUSA" and not r.liberada and r.data and r.data.date() <= d]
     if abertas:
         r = abertas[-1]
         return "Qualidade / retrabalho", f"rejeição em aberto desde {r.data:%d/%m}: {r.etapa or 'inspeção'}"
@@ -497,9 +498,10 @@ def producao(db: Session, d: date, nave: str = "", pre: tuple | None = None) -> 
     # ocorrências, qualidade e material do dia
     r["ocorrencias"] = ocorrencias(db, d, nave)
     cods_nave = {x["codigo"] for x in r["linhas"] if x["codigo"]} | {x["codigo"] for x in r["fora"]}
+    from .qualidade import valida
     r["rejeicoes_dia"] = [{"codigo": x.codigo, "peca": x.peca, "etapa": x.etapa, "item": x.item, "liberada": x.liberada}
                           for x in db.scalars(select(Rejeicao).where(Rejeicao.codigo.in_(cods_nave)))
-                          if x.data and dia_prod(x.data) == d] if cods_nave else []
+                          if valida(x) and x.data and x.data.date() == d] if cods_nave else []
     r["material"] = material_do_dia(db, d, nave)
     return r
 
@@ -837,10 +839,12 @@ def qualidade(db: Session, d: date) -> dict:
         esperando.append({"codigo": p.codigo, "peca": p.peca, "nave": nave_da_forma(p.forma_fab) or nv_prog.get(p.codigo, ""),
                           "concretada": f_d(p.data_fabricacao), "espera": (d - p.data_fabricacao).days, "pendencia": pend})
     esperando.sort(key=lambda x: -x["espera"])
+    from . import qualidade as ql
     rej_dia = [{"codigo": x.codigo, "peca": x.peca, "etapa": x.etapa, "item": x.item, "obs": x.obs, "status": x.status,
-                "liberada": x.liberada} for x in db.scalars(select(Rejeicao).where(Rejeicao.data >= ini, Rejeicao.data < fim))]
-    abertas = db.scalar(select(Rejeicao.id).where(Rejeicao.liberada.is_(False)).limit(1)) is not None
-    n_abertas = len({x.codigo for x in db.scalars(select(Rejeicao).where(Rejeicao.liberada.is_(False)))}) if abertas else 0
+                "liberada": x.liberada} for x in db.scalars(select(Rejeicao).where(Rejeicao.data >= ini, Rejeicao.data < fim)) if ql.valida(x)]
+    # peças com rejeição em aberto: o mesmo critério do módulo Qualidade
+    n_abertas = sum(1 for (oid,) in db.execute(select(Rejeicao.obra_id).where(Rejeicao.obra_id.is_not(None)).distinct())
+                    for x in ql.linhas(db, oid) if x["sit"] == "aberta")
     return {"dia": d.isoformat(), "dia_txt": nome_dia(d), "alvo": f_d(alvo), "tem_verif": tem_verif, "em_andamento": d >= hoje,
             "kpi": {"conc": len(conc), "lib": lib, "ppc": (lib / len(conc)) if conc and tem_verif else None,
                     "fichas": sum(sum(c.values()) for c in fichas.values()), "nc_abertas": n_abertas,
