@@ -75,9 +75,10 @@ def replanejar(db: Session, base: RevisaoProg, inicio: date, fim: date, sabado: 
     na ordem das datas da base (empurra, sem reordenar por obra); peças novas seguem a prioridade da obra."""
     from . import autodoc
     from . import cadastro as cad
-    from .planejar import feriados as _feriados
+    from .planejar import feriados as _feriados, sabados_trabalhados
     pm.semear(db)
     fer = set(_feriados(db))
+    sab_ok = sabados_trabalhados(db) if sequencia else None   # rascunho pela regra: sábado só se marcado como trabalhado
     prs = pm.ativas(db)
     obras = list(db.scalars(select(Obra)))
     ativas = {o.id for o in obras if o.ativa}
@@ -243,6 +244,10 @@ def replanejar(db: Session, base: RevisaoProg, inicio: date, fim: date, sabado: 
                         and (f.tipo == "unidade" or (d.p.comprimento or 0) > 0)]
     pref = {(f.id, id(d)) for f in formas for d in aceita[f.id] if d.forma0 and fm.item_e_da_forma(d.forma0, f)}
     dias = [inicio + timedelta(days=k) for k in range((fim - inicio).days + 1)]
+    if sab_ok is not None:
+        fer |= {d for d in dias if d.weekday() == 5 and d not in sab_ok}
+        fer |= {fim + timedelta(days=k) for k in range(1, 22) if (fim + timedelta(days=k)).weekday() == 5
+                and fim + timedelta(days=k) not in sab_ok}
     dias = [d for d in dias if d.weekday() != 6 and (sabado or d.weekday() != 5) and d not in fer]
 
     # pistas alternadas: segue a pista da base no dia; sem base, alterna com a do dia anterior
@@ -485,7 +490,7 @@ def replanejar(db: Session, base: RevisaoProg, inicio: date, fim: date, sabado: 
         inicio=inicio.isoformat(), fim=fim.isoformat(), base=base.nome, base_id=base.id, sabado=sabado,
         congelar=congelar.isoformat() if congelar else "", congelados=len(congelados), sequencia=sequencia,
         mantidas_premissa=dict(mantidas_premissa.most_common()),
-        feriados=sorted(d.isoformat() for d in fer if inicio <= d <= fim + timedelta(days=21)),
+        feriados=sorted(d.isoformat() for d in _feriados(db) if inicio <= d <= fim + timedelta(days=21)),
         fila=len(ordem) + len(bloqueadas), programadas=sum(d.feito for d in ordem),
         atrasadas=sum(d.classe == 0 for d in ordem), atrasadas_repostas=sum(d.feito and d.classe == 0 for d in ordem),
         ja_feitas=ja_feitas, tiradas_premissa=tiradas_premissa, fixos=len(fixos) - avulsas, avulsas=avulsas,

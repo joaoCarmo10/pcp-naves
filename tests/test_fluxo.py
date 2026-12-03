@@ -2306,7 +2306,7 @@ def test_rascunhos_feriado_e_aprovacao(cliente, monkeypatch):
     assert p1 and p1[0].data >= date(2026, 12, 9) and "Atrasada" in p1[0].obs          # atrasada vai para a frente, depois do feriado
     vr = [i for i in its["1002"] if i.data >= date(2026, 12, 7)]
     assert vr and vr[0].data >= date(2026, 12, 9)                                    # empurrada do feriado
-    assert not [i for i in ras.itens if i.data in (date(2026, 12, 7), date(2026, 12, 8))]
+    assert not [i for i in ras.itens if i.data in (date(2026, 12, 7), date(2026, 12, 8), date(2026, 12, 12))]   # feriado e sábado não trabalhado
     # rascunho é editável; comparação
     j = cliente.post("/planejar/desfazer-auto", json={"rev": rid}).json()
     assert j["ok"]
