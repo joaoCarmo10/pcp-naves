@@ -61,7 +61,7 @@
 </style>
 <nav class="rdf-abas" aria-label="RDF">
   <a href="/rdf/producao?dia={{ d.isoformat() }}{% if nave %}&nave={{ nave }}{% endif %}" class="{{ 'on' if aba == 'producao' }}">Produção</a>
-  <a href="/rdf/armacao?dia={{ d.isoformat() }}" class="{{ 'on' if aba == 'armacao' }}">Armação</a>
+  <a href="/rdf/armacao?dia={{ d.isoformat() }}" class="{{ 'on' if aba == 'armacao' }}">Nave 4 · Armação</a>
   <a href="/rdf/qualidade?dia={{ d.isoformat() }}" class="{{ 'on' if aba == 'qualidade' }}">Qualidade</a>
   <a href="/rdf/painel?semana={{ d.isoformat() }}" class="{{ 'on' if aba == 'painel' }}">Painel de PPC</a>
   <a href="/rdf/fechamento{% if aba == 'producao' and nave %}?dia={{ d.isoformat() }}&nave={{ nave }}{% endif %}" class="{{ 'on' if aba == 'fechamento' }}">Fechamento do dia</a>

@@ -716,7 +716,8 @@ def _rdf_email_pendente(db: Session) -> dict:
     e = x.envio or {}
     x.envio = {**e, "aguardando": ident, "tentativas": int(e.get("tentativas") or 0) + 1}
     db.commit()
-    html = tpl.env.get_template("rdf_email.html").render(r=r, fechado_por=x.fechado_por, fech_em=rdf.f_dh(rdf.local(x.fechado_em)))
+    html = tpl.env.get_template("rdf_email_arm.html" if x.area == rdf.ARM else "rdf_email.html").render(
+        r=r, a=r, oc=x.ocorrencias or {}, fechado_por=x.fechado_por, fech_em=rdf.f_dh(rdf.local(x.fechado_em)))
     nome = rdf.NOMES_AREA.get(x.area, x.area)
     return {"ok": True, "enviar": True, "id": ident, "para": para, "assunto": f"RDF {nome} · {x.dia:%d/%m/%Y} · PCP Naves",
             "html": html, "anexo": base64.b64encode(_rdf_pdf(db, x.dia, x.area)).decode(), "anexo_nome": f"RDF_{x.area}_{x.dia:%d-%m-%Y}.pdf"}
@@ -3018,6 +3019,8 @@ def rdf_inicio():
 def rdf_producao(request: Request, dia: str | None = None, nave: str = "", db: Session = Depends(get_db)):
     from . import rdf
     d = _data(dia) or rdf.ultimo_dia()
+    if nave in ("N4", rdf.ARM):
+        return RedirectResponse(f"/rdf/armacao?dia={d.isoformat()}", status_code=303)
     nave = nave if nave in rdf.NAVES else ""
     x = rdf.rdf_dia(db, d, nave) if nave else None
     ajuste = None
@@ -3038,10 +3041,13 @@ def rdf_producao(request: Request, dia: str | None = None, nave: str = "", db: S
 @app.get("/rdf/fechamento", response_class=HTMLResponse)
 def rdf_fechamento(request: Request, dia: str | None = None, nave: str = "", db: Session = Depends(get_db)):
     from . import rdf
+    if nave in ("N4", rdf.ARM):
+        return RedirectResponse(f"/rdf/armacao?dia={dia or ''}", status_code=303)
     abertos = rdf.dias_abertos(db)
     d = _data(dia)
     if not d or nave not in rdf.NAVES:   # sem escolha: o primeiro dia aberto com causa faltando
-        alvo = next((a for a in abertos if not a["fechado"] and a["sem_causa"]), None) or next((a for a in abertos if not a["fechado"]), None)
+        nav_ = [a for a in abertos if a["nave"] in rdf.NAVES]
+        alvo = next((a for a in nav_ if not a["fechado"] and a["sem_causa"]), None) or next((a for a in nav_ if not a["fechado"]), None)
         if alvo:
             d, nave = date.fromisoformat(alvo["dia"]), alvo["nave"]
         else:
@@ -3098,7 +3104,7 @@ def rdf_fechar(request: Request, dados: dict = Body(...), db: Session = Depends(
         return _json_erro(ValueError("Dia ou área inválidos."))
     try:
         if area == rdf.ARM:
-            rdf.fechar_armacao(db, d, _quem(request))
+            rdf.fechar_armacao(db, d, _quem(request), bool(dados.get("enviar")) and bool(_rdf_email_para(db)))
         else:
             rdf.fechar(db, d, area, _quem(request), bool(dados.get("enviar")) and bool(_rdf_email_para(db)))
     except ValueError as e:
@@ -3147,7 +3153,7 @@ def rdf_armacao(request: Request, dia: str | None = None, db: Session = Depends(
     d = _data(dia) or rdf.ultimo_dia()
     x = rdf.rdf_dia(db, d, rdf.ARM)
     a = x.retrato if x and x.fechado_em and x.retrato else rdf.armacao(db, d)
-    return tpl.TemplateResponse(request, "rdf_armacao.html", {"a": a, "fech": x if x and x.fechado_em else None,
+    return tpl.TemplateResponse(request, "rdf_armacao.html", {"a": a, "fech": x if x and x.fechado_em else None, "para": "; ".join(_rdf_email_para(db)),
                                                               "fech_em": rdf.f_dh(rdf.local(x.fechado_em)) if x and x.fechado_em else "",
                                                               "oc": (x.ocorrencias or {}) if x else {}, "aba": "armacao", **_rdf_nav(d)})
 
@@ -3171,6 +3177,12 @@ def rdf_painel(request: Request, semana: str | None = None, db: Session = Depend
 
 def _rdf_pdf(db: Session, d: date, nave: str) -> bytes:
     from . import rdf
+    if nave == rdf.ARM:
+        x = rdf.rdf_dia(db, d, rdf.ARM)
+        a = x.retrato if x and x.fechado_em and x.retrato else rdf.armacao(db, d)
+        html = tpl.env.get_template("rdf_pdf_arm.html").render(a=a, fech=x if x and x.fechado_em else None, oc=(x.ocorrencias or {}) if x else {},
+                                                               fech_em=rdf.f_dh(rdf.local(x.fechado_em)) if x and x.fechado_em else "")
+        return rdf.pdf(html)
     x = rdf.rdf_dia(db, d, nave) if nave else None
     r = x.retrato if x and x.fechado_em and x.retrato else rdf.producao(db, d, nave)
     html = tpl.env.get_template("rdf_pdf.html").render(r=r, fech=x if x and x.fechado_em else None, CADEIA=rdf.CADEIA, CURTO=rdf.CURTO,
@@ -3182,8 +3194,8 @@ def _rdf_pdf(db: Session, d: date, nave: str) -> bytes:
 def rdf_pdf(dia: str | None = None, nave: str = "", db: Session = Depends(get_db)):
     from . import rdf
     d = _data(dia) or rdf.ultimo_dia()
-    nave = nave if nave in rdf.NAVES else ""
-    nome = f"RDF_{nave or 'naves'}_{d:%d-%m-%Y}.pdf"
+    nave = rdf.ARM if nave in (rdf.ARM, "N4") else nave if nave in rdf.NAVES else ""
+    nome = f"RDF_{'N4_armacao' if nave == rdf.ARM else nave or 'naves'}_{d:%d-%m-%Y}.pdf"
     return Response(_rdf_pdf(db, d, nave), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{nome}"'})
 
 

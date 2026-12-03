@@ -31,7 +31,7 @@ from .plannix import BAHIA
 TURNO = 6
 NAVES = ["N1", "N2", "N3"]
 ARM = "ARM"
-NOMES_AREA = {"N1": "Nave 1", "N2": "Nave 2", "N3": "Nave 3", "": "Todas as naves", ARM: "Central de armação"}
+NOMES_AREA = {"N1": "Nave 1", "N2": "Nave 2", "N3": "Nave 3", "": "Todas as naves", ARM: "Nave 4 · Armação"}
 # etapa: (nome, prazo em dias em relação à concretagem)
 CADEIA = [("CORTEDOBRA", "Corte e dobra", -2), ("ARMACAO", "Armação", -1), ("FORMA", "Fôrma pronta", 0),
           ("CONCRETAGEM", "Concretagem", 0), ("ACABAMENTO", "Acabamento", 1), ("QUALIDADE", "Liberação qualidade", 2)]
@@ -661,6 +661,16 @@ def dias_abertos(db: Session, dias: int = 14) -> list[dict]:
                 ap = l.ap if (l.ap and l.ap.causa) else (esp[l.item.id].apontamento if l.item.id in esp else None)
                 if not (ap and ap.causa):
                     c["sem_causa"] += l.qtd
+        if d.weekday() != 6:   # Nave 4 · Armação: a lista do dia (para concretar no próximo dia útil)
+            ar = armacao(db, d, leve=True)
+            if ar["linhas"]:
+                x = fechados.get((d, ARM))
+                nao = [l for l in ar["linhas"] if l["st"] in ("sem bip", "bip atrasado")]
+                out.append({"dia": d.isoformat(), "dia_txt": f"{DIAS[d.weekday()][:3]} {d:%d/%m}", "nave": ARM,
+                            "prog": sum(l["qtd"] for l in ar["linhas"]), "nao": len(nao), "sem_causa": sum(1 for l in nao if not l["causa"]),
+                            "fechado": bool(x and x.fechado_em), "fechado_em": f_dh(local(x.fechado_em)) if x and x.fechado_em else "",
+                            "fechado_por": x.fechado_por if x else "", "envio": (x.envio or {}) if x else {},
+                            "ocorr": bool(x and any((x.ocorrencias or {}).get(k) for k in CAMPOS_OCORR))})
         for nv in sorted(por):
             x = fechados.get((d, nv))
             out.append({"dia": d.isoformat(), "dia_txt": f"{DIAS[d.weekday()][:3]} {d:%d/%m}", "nave": nv, **por[nv],
@@ -670,7 +680,7 @@ def dias_abertos(db: Session, dias: int = 14) -> list[dict]:
     return out
 
 
-def fechar_armacao(db: Session, d: date, quem: str) -> RDFDia:
+def fechar_armacao(db: Session, d: date, quem: str, enviar: bool = False) -> RDFDia:
     if d >= hoje_prod():
         raise ValueError("O dia ainda está em andamento: só fecha depois do fim do turno.")
     a = armacao(db, d)
@@ -680,6 +690,7 @@ def fechar_armacao(db: Session, d: date, quem: str) -> RDFDia:
     x = rdf_dia(db, d, ARM, criar=True)
     x.retrato = a
     x.fechado_em, x.fechado_por = datetime.now(), quem[:60]
+    x.envio = {"pedido": agora().isoformat(timespec="minutes")} if enviar else None
     db.commit()
     return x
 
@@ -689,7 +700,7 @@ def _kg(p: Peca | None, qtd: int = 1) -> float | None:
     return round(p.peso_aco_frouxo * qtd, 2) if p and p.peso_aco_frouxo else None
 
 
-def armacao(db: Session, d: date) -> dict:
+def armacao(db: Session, d: date, leve: bool = False) -> dict:
     """Armação do dia d: a lista divulgada para concretar no próximo dia útil × bip de armação no Plannix."""
     from . import armacao as arm
     hoje = hoje_prod()
@@ -777,6 +788,8 @@ def armacao(db: Session, d: date) -> dict:
     esperando = []
     q = (select(Peca).join(Obra).where(Peca.fabricada.is_(False), Peca.hora_armacao.is_not(None), Obra.ativa.is_(True),
                                        Peca.hora_armacao >= datetime.combine(d - timedelta(days=60), time(0))))
+    if leve:
+        q = q.where(Peca.id < 0)
     for p in db.scalars(q):
         h = p.hora_armacao
         dd = dia_prod(h)
@@ -915,7 +928,7 @@ def painel(db: Session, seg: date) -> dict:
                 sum(x["qtd"] for x in xs), f"/rdf/producao?dia={d.isoformat()}&nave={nv}", andamento=pend)
         a = armacao(db, d)
         if a["kpi"]["kg_tot"]:
-            cel("ARM_KG", "Armação (lista do armador)", "kg bipado no dia", d, a["kpi"]["kg_ok"], a["kpi"]["kg_tot"],
+            cel("ARM_KG", "Nave 4 · Armação (lista do armador)", "kg bipado no dia", d, a["kpi"]["kg_ok"], a["kpi"]["kg_tot"],
                 f"/rdf/armacao?dia={d.isoformat()}", andamento=a["em_andamento"])
         # expedição e montagem do Plannix
         exp = list(db.scalars(select(Peca).where(Peca.data_carga == d)))

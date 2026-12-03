@@ -1,0 +1,12 @@
+{%- macro pct(v) %}{% if v is none %}-{% else %}{{ '%.1f' | format(v * 100) | replace('.', ',') }}%{% endif %}{% endmacro -%}
+<div style="font-family:Segoe UI,Calibri,Arial,sans-serif;font-size:14px;color:#1d232b">
+<p style="margin:0 0 8px"><b>RDF Nave 4 · Armação · {{ a.dia_txt }}</b> (armação para concretar em {{ a.alvo }})</p>
+<table style="border-collapse:collapse;margin:0 0 10px">
+<tr><td style="padding:4px 14px 4px 0;color:#5f6b7a">PPC armação (kg)</td><td><b>{{ pct(a.kpi.ppc_kg) }}</b> ({{ '%.0f'|format(a.kpi.kg_ok) }} de {{ '%.0f'|format(a.kpi.kg_tot) }} kg)</td></tr>
+<tr><td style="padding:4px 14px 4px 0;color:#5f6b7a">PPC armação (peças)</td><td>{{ pct(a.kpi.ppc_n) }} ({{ a.kpi.n_ok }} de {{ a.kpi.n_tot }})</td></tr>
+</table>
+{% set nao = a.linhas|selectattr('st', 'in', ['sem bip', 'bip atrasado'])|list %}
+{% if nao %}<p style="margin:0 0 4px"><b>Não cumpridas</b></p>
+<ul style="margin:0 0 10px;padding-left:18px">{% for x in nao %}<li>{{ x.peca }} ({{ x.codigo or 'lote' }}), {{ x.st }}: {{ x.causa }}{% if x.obs %} · {{ x.obs }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+<p style="margin:0;color:#5f6b7a;font-size:12px">Fechado por {{ fechado_por }} em {{ fech_em }}. RDF completo no PDF anexo.</p>
+</div>

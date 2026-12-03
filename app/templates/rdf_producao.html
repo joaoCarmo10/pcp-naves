@@ -22,7 +22,8 @@
   {{ m.dianav('/rdf/producao', ('&nave=' ~ nave) if nave else '') }}
   <div class="seg" role="group" aria-label="Nave">
     {% for nv in NAVES %}<a href="/rdf/producao?dia={{ r.dia }}&nave={{ nv }}" class="{{ 'on' if nave == nv }}">{{ NOMES_AREA[nv] }}</a>{% endfor %}
-    <a href="/rdf/producao?dia={{ r.dia }}" class="{{ 'on' if not nave }}">Todas</a>
+    <a href="/rdf/armacao?dia={{ r.dia }}">Nave 4 · Armação</a>
+    <a href="/rdf/producao?dia={{ r.dia }}" class="{{ 'on' if not nave }}">Naves 1 a 3</a>
   </div>
 </div>
 {% if ajuste %}<p class="rdf-aviso">Depois do fechamento o Plannix mudou: hoje o PPC deste dia seria {{ m.pct(ajuste.ppc) }} ({{ ajuste.no_prazo }} de {{ ajuste.prog }}). O retrato abaixo é o que foi fechado.</p>{% endif %}

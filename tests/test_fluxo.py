@@ -2239,7 +2239,13 @@ def test_rdf_producao_fechamento_e_email(cliente):
     assert cliente.post("/rdf/fechar", json={"dia": "2026-11-24", "area": "ARM"}).status_code == 400
     chaves = {x["chave"] for x in a["linhas"] if x["st"] == "sem bip"}
     cliente.post("/rdf/ocorrencias", json={"dia": "2026-11-24", "area": "ARM", "causas": {k: {"causa": "Mão de obra"} for k in chaves}})
-    assert cliente.post("/rdf/fechar", json={"dia": "2026-11-24", "area": "ARM"}).json()["ok"]
+    assert cliente.post("/rdf/fechar", json={"dia": "2026-11-24", "area": "ARM", "enviar": True}).json()["ok"]
+    assert cliente.get("/rdf/pdf?dia=2026-11-24&nave=N4").content[:4] == b"%PDF"
+    e = cliente.get("/api/email/pendente", headers={"Authorization": "Bearer tk"}).json()      # Nave 4 tem RDF e e-mail próprios
+    assert e["enviar"] and "Nave 4" in e["assunto"] and "PPC armação" in e["html"] and base64.b64decode(e["anexo"])[:4] == b"%PDF"
+    assert cliente.post("/api/email/enviado", json={"id": e["id"], "ok": True}, headers={"Authorization": "Bearer tk"}).json()["ok"]
+    assert "Nave 4 · Armação" in cliente.get("/rdf/producao?dia=2026-11-25&nave=N3").text
+    assert cliente.get("/rdf/producao?dia=2026-11-24&nave=N4", follow_redirects=False).headers["location"] == "/rdf/armacao?dia=2026-11-24"
 
     # qualidade de 27/11: concretadas em 25/11 com acabamento liberado
     q = rdf.qualidade(SessionLocal(), date(2026, 11, 27))

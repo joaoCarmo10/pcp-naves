@@ -1,0 +1,24 @@
+{%- macro pct(v) %}{% if v is none %}-{% else %}{{ '%.1f' | format(v * 100) | replace('.', ',') }}%{% endif %}{% endmacro -%}
+{%- macro num(v, c=2) %}{% if v is none %}-{% else %}{{ '{:,.{}f}'.format(v, c).replace(',', 'X').replace('.', ',').replace('X', '.') }}{% endif %}{% endmacro -%}
+<h1>Relatório diário de fabricação · Nave 4 (armação)</h1>
+<p class="s">{{ a.dia_txt }} · armação para concretar em {{ a.alvo }} · {{ a.fonte }}{% if fech %} · fechado por {{ fech.fechado_por }} em {{ fech_em }}{% else %} · não fechado{% endif %}</p>
+<table><tr>
+<td><span class="s">PPC armação (kg)</span><br><span class="k">{{ pct(a.kpi.ppc_kg) }}</span><br><span class="s">{{ num(a.kpi.kg_ok) }} de {{ num(a.kpi.kg_tot) }} kg</span></td>
+<td><span class="s">PPC armação (peças)</span><br><span class="k">{{ pct(a.kpi.ppc_n) }}</span><br><span class="s">{{ a.kpi.n_ok }} de {{ a.kpi.n_tot }}</span></td>
+<td><span class="s">Adiantadas</span><br><span class="k">{{ a.adiantadas|length }}</span></td>
+<td><span class="s">Armado esperando fôrma</span><br><span class="k">{{ num(a.kpi.kg_esperando, 0) }} kg</span><br><span class="s">{{ a.kpi.n_esperando }} peças</span></td>
+</tr></table>
+<h2>Controle de bip, peça a peça</h2>
+<table><tr><th>Peça</th><th>Código</th><th>Obra</th><th>kg</th><th>Fôrma (concreta {{ a.alvo }})</th><th>Bip</th><th>Equipe</th><th>Situação</th><th>Causa</th><th>Detalhe</th></tr>
+{% for x in a.linhas %}<tr><td>{{ x.peca }}{% if x.qtd > 1 %} ×{{ x.qtd }}{% endif %}</td><td>{{ x.codigo or 'lote' }}</td><td>{{ x.obra }}</td><td>{{ num(x.kg) }}</td><td>{{ x.forma }}</td><td>{{ x.quando or '-' }}</td><td>{{ x.equipe }}</td>
+<td class="{{ 'g' if x.st == 'no prazo' else 'r' if x.st in ('sem bip', 'bip atrasado') else 's' }}">{{ x.st }}</td><td>{{ x.causa }}</td><td>{{ x.obs }}</td></tr>{% endfor %}
+</table>
+{% if a.sem_aco %}<p class="s">Sem aço frouxo no Plannix (fora do controle): {{ a.sem_aco|unique|join(', ') }}.</p>{% endif %}
+{% if a.equipes %}<h2>Por equipe</h2><table><tr><th>Equipe</th><th>Tipo</th><th>Peças</th><th>kg armado</th></tr>
+{% for e in a.equipes %}<tr><td>{{ e.nome }}</td><td>{{ e.tipo }}</td><td>{{ e.pecas }}</td><td>{{ num(e.kg) }}</td></tr>{% endfor %}</table>{% endif %}
+{% if a.adiantadas %}<h2>Adiantadas</h2><table><tr><th>Peça</th><th>kg</th><th>Bip</th><th>Equipe</th></tr>
+{% for x in a.adiantadas %}<tr><td>{{ x.peca }}</td><td>{{ num(x.kg) }}</td><td>{{ x.quando }}</td><td>{{ x.equipe }}</td></tr>{% endfor %}</table>{% endif %}
+<h2>Ocorrências</h2>
+<table><tr><th>Parada de equipamento</th><th>Minutos</th><th>Faltas</th><th>Alugados</th><th>Observação</th></tr>
+<tr><td>{{ oc.parada_equip or 'nenhuma' }}</td><td>{{ oc.parada_min or '-' }}</td><td>{{ oc.faltas or '-' }}</td><td>{{ oc.alugados or '-' }}</td><td>{{ oc.obs or '' }}</td></tr></table>
+<p class="s">PCP Naves · bips do Plannix, causas e ocorrências lançadas pela Produção ou PCP.</p>

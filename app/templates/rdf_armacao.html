@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% import "_rdf_macros.html" as m with context %}
-{% block titulo %}RDF Armação {{ d.strftime('%d/%m') }} | PCP Naves{% endblock %}
+{% block titulo %}RDF Nave 4 · Armação {{ d.strftime('%d/%m') }} | PCP Naves{% endblock %}
 {% block corpo %}
 {% set ed = request.state.nivel_pagina is not defined or request.state.nivel_pagina >= 2 %}
 {% set aberto = not fech and not a.em_andamento and ed %}
@@ -8,15 +8,21 @@
 {% include "_rdf_nav.html" %}
 <div class="rdf-topo">
   <div>
-    <h1>RDF · Armação</h1>
+    <h1>Relatório diário de fabricação · Nave 4 (armação)</h1>
     <p class="sub" style="margin:2px 0 0">{{ a.dia_txt }} · armação para concretar em {{ a.alvo }} · {{ a.fonte }}</p>
   </div>
   <div class="rdf-acoes">
     {% if fech %}<span class="rdf-pill ok">Fechado por {{ fech.fechado_por }} · {{ fech_em }}</span>
-    {% elif a.em_andamento %}<span class="rdf-pill and">Dia em andamento</span>{% else %}<span class="rdf-pill">Aberto</span>{% endif %}
+    {% elif a.em_andamento %}<span class="rdf-pill and">Dia em andamento</span>{% else %}<span class="rdf-pill" id="arPill">Aberto</span>{% endif %}
+    <a class="botao sec peq" href="/rdf/pdf?dia={{ a.dia }}&nave=N4" target="_blank" rel="noopener">Baixar PDF</a>
   </div>
 </div>
-<div class="rdf-barra">{{ m.dianav('/rdf/armacao') }}</div>
+<div class="rdf-barra">{{ m.dianav('/rdf/armacao') }}
+  <div class="seg" role="group" aria-label="Nave">
+    {% for nv in NAVES %}<a href="/rdf/producao?dia={{ a.dia }}&nave={{ nv }}">{{ NOMES_AREA[nv] }}</a>{% endfor %}
+    <a href="/rdf/armacao?dia={{ a.dia }}" class="on">Nave 4 · Armação</a>
+  </div>
+</div>
 {% if not a.tem_bip %}<p class="rdf-aviso">Os bips de armação ainda não chegaram pela leitura nova do Plannix (etapas.sql). Até lá, a hora vem do “all data” (última armação da peça) e da marcação no app, sem equipe.</p>{% endif %}
 
 <section class="rdf-kpis" aria-label="Indicadores da armação">
@@ -90,10 +96,13 @@
 </section>
 <div class="fx-rodape" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end">
   <span class="nota" id="arMsg" style="margin:0;color:#7a4e00"></span>
-  {% if fech %}{% if ed %}<button type="button" class="botao sec peq" id="arReabrir">Reabrir o dia</button>{% endif %}
-  {% elif aberto %}<button type="button" class="botao" id="arFechar">Fechar o dia da armação</button>{% endif %}
+  {% if fech %}{% set ev = fech.envio or {} %}<span class="nota" style="margin:0">{% if ev.ok %}E-mail enviado {{ ev.enviado|replace('T', ' ') }}{% elif ev.erro %}Falha no envio: {{ ev.erro }}{% elif ev.pedido %}E-mail na fila do notebook{% else %}Fechado sem e-mail{% endif %}</span>
+    {% if ed %}{% if para %}<button type="button" class="botao sec peq" id="arReenviar">{{ 'Enviar de novo' if ev.ok else 'Enviar por e-mail' }}</button>{% endif %}
+    <button type="button" class="botao sec peq" id="arReabrir">Reabrir o dia</button>{% endif %}
+  {% elif aberto %}<button type="button" class="botao sec peq" id="arFecharSem">Fechar sem e-mail</button>
+    {% if para %}<button type="button" class="botao" id="arFechar">Fechar o dia e enviar o PDF</button>{% endif %}{% endif %}
 </div>
-<p class="nota">O kg é o aço frouxo da peça no Plannix. Custo e valor agregado da armação entram na próxima etapa, com os parâmetros de custo.</p>
+<p class="nota">Os destinatários do e-mail são os mesmos do RDF das naves (cadastro no Fechamento do dia). O kg é o aço frouxo da peça no Plannix. Custo e valor agregado da armação entram na próxima etapa, com os parâmetros de custo.</p>
 </div>
 <script>
 (() => {
@@ -109,7 +118,7 @@
   function estado() {
     const falta = linhas.filter(tr => !tr.querySelector("[name=causa]").value).length;
     if (msg) msg.textContent = falta ? `Falta a causa de ${falta} peça${falta > 1 ? "s" : ""} sem bip ou com bip atrasado` : "";
-    const b = document.getElementById("arFechar"); if (b) b.disabled = !!falta;
+    for (const id of ["arFechar", "arFecharSem"]) { const b = document.getElementById(id); if (b) b.disabled = !!falta; }
   }
   for (const tr of linhas) for (const el of tr.querySelectorAll("select, input")) el.addEventListener("change", async () => {
     try {
@@ -121,10 +130,16 @@
     try { await post("/rdf/ocorrencias", {dia: DIA, area: "ARM", [el.name]: el.value}); el.style.borderColor = "#2e7d32"; }
     catch (e) { el.style.borderColor = "#c62828"; msg.textContent = e.message; }
   });
-  const f = document.getElementById("arFechar");
-  if (f) f.addEventListener("click", async () => {
-    f.disabled = true;
-    try { await post("/rdf/fechar", {dia: DIA, area: "ARM"}); location.reload(); } catch (e) { msg.textContent = e.message; f.disabled = false; }
+  for (const [id, enviar] of [["arFechar", true], ["arFecharSem", false]]) {
+    const f = document.getElementById(id);
+    if (f) f.addEventListener("click", async () => {
+      f.disabled = true;
+      try { await post("/rdf/fechar", {dia: DIA, area: "ARM", enviar}); location.reload(); } catch (e) { msg.textContent = e.message; f.disabled = false; }
+    });
+  }
+  const rv = document.getElementById("arReenviar");
+  if (rv) rv.addEventListener("click", async () => {
+    try { await post("/rdf/reenviar", {dia: DIA, area: "ARM"}); rv.textContent = "Na fila do notebook"; rv.disabled = true; } catch (e) { rv.textContent = e.message; }
   });
   const re = document.getElementById("arReabrir");
   if (re) re.addEventListener("click", async () => {

@@ -7,7 +7,7 @@
 <div class="rdf">
 {% include "_rdf_nav.html" %}
 <style>
-  .fx-linha{display:grid;grid-template-columns:70px 1fr;gap:10px;align-items:start;font-size:13px}
+  .fx-linha{display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:start;font-size:13px}
   .fx-linha>b{padding-top:6px}
   .fx-chips{display:flex;flex-wrap:wrap;gap:6px}
   .fx-chip{display:inline-flex;flex-direction:column;min-width:92px;padding:4px 8px;border-radius:8px;border:1px solid var(--linha);background:#fff;color:var(--texto);font-size:12px;text-decoration:none;border-left-width:4px}
@@ -42,11 +42,11 @@
   <header><h2>Últimas duas semanas</h2>
     <span class="leg" style="margin-left:auto"><span><i style="background:#c62828"></i>falta causa</span><span><i style="background:#e0a100"></i>pronto para fechar</span><span><i style="background:#2e7d32"></i>fechado</span><span><i style="background:#9aa3af"></i>tudo concretado, falta fechar</span></span></header>
   <div class="corpo" style="display:flex;flex-direction:column;gap:8px">
-  {% for nv in NAVES %}{% set ds = abertos|selectattr('nave', 'equalto', nv)|list %}{% if ds %}
+  {% for nv in NAVES + ['ARM'] %}{% set ds = abertos|selectattr('nave', 'equalto', nv)|list %}{% if ds %}
     <div class="fx-linha"><b>{{ NOMES_AREA[nv] }}</b>
       <div class="fx-chips">{% for a in ds %}
         {% set cor = 'fx-ok' if a.fechado else 'fx-sem' if a.sem_causa else 'fx-pronto' if a.nao else 'fx-cinza' %}
-        <a class="fx-chip {{ cor }} {{ 'on' if a.dia == r.dia and a.nave == nave }}" href="/rdf/fechamento?dia={{ a.dia }}&nave={{ a.nave }}"
+        <a class="fx-chip {{ cor }} {{ 'on' if a.dia == r.dia and a.nave == nave }}" href="{{ '/rdf/armacao?dia=' ~ a.dia if a.nave == 'ARM' else '/rdf/fechamento?dia=' ~ a.dia ~ '&nave=' ~ a.nave }}"
            title="{{ a.prog }} programadas · {{ a.nao }} não cumpridas{% if a.fechado %} · fechado {{ a.fechado_em }} por {{ a.fechado_por }}{% endif %}">
           {{ a.dia_txt }}<span>{% if a.fechado %}fechado{% elif a.sem_causa %}{{ a.sem_causa }} sem causa{% elif a.nao %}pronto{% else %}sem falhas{% endif %}</span></a>
       {% endfor %}</div></div>
