@@ -104,6 +104,18 @@ def _num(v) -> float | None:
         return None
 
 
+def _horas(v) -> float | None:
+    """QTDEHORA é texto no Plannix: aceita '1,5', '1.5' e '01:30' (h:min)."""
+    t = str(v or "").strip()
+    if ":" in t:
+        try:
+            h, m = (t.split(":") + ["0"])[:2]
+            return int(h) + int(m) / 60
+        except ValueError:
+            return None
+    return _num(t)
+
+
 def _sim(v) -> bool:
     return str(v or "").strip().upper() in ("1", "S", "SIM", "TRUE", "T", "Y")
 
@@ -137,7 +149,7 @@ def importar_etapas(db: Session, conteudo: bytes) -> dict:
             v = "A"
         linhas.append({"codigo": cod, "etapa": et, "quando": _dt(r.get("Data")), "registro": _dt(r.get("Registro")),
                        "equipe": str(r.get("Equipe", "")).strip()[:20], "homens": _num(r.get("Homens")),
-                       "horas": _num(r.get("Horas")), "valor": _num(r.get("Valor")),
+                       "horas": _horas(r.get("Horas")), "valor": _num(r.get("Valor")),
                        "forma": str(r.get("Fôrma", "")).strip()[:30], "mobile": _sim(r.get("Mobile")),
                        "verif": v, "data_verif": dv})
         cont[et] += 1

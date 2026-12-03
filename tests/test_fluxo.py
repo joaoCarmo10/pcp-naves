@@ -2168,7 +2168,7 @@ def test_rdf_producao_fechamento_e_email(cliente):
     cab = "Tipo\tCódigo\tEtapa\tData\tRegistro\tEquipe\tHomens\tHoras\tValor\tFôrma\tMobile\tAguardando\tLiberado\tData liberado\tPendente\tRecusado\tData recusado"
     bips = [cab,
             "BIP\t1004\tCORTEDOBRA\t2026-11-23 09:00\t2026-11-23 09:05\t3\t1.0000\t2.0000\t\t\t0\t0\t0\t\t0\t0\t1900-01-01 00:00",
-            "BIP\t1004\tARMACAO\t2026-11-24 15:20\t2026-11-24 15:30\t5\t2.0000\t3.0000\t\t\t1\t0\t1\t2026-11-24 16:00\t0\t0\t",
+            "BIP\t1004\tARMACAO\t2026-11-24 15:20\t2026-11-24 15:30\t5\t2\t03:00\t\t\t1\t0\t1\t2026-11-24 16:00\t0\t0\t",
             "BIP\t1003\tARMACAO\t2026-11-24 10:00\t2026-11-25 08:00\t3\t\t\t\t\t0\t0\t0\t\t0\t0\t",
             "BIP\t1003\tFORMA\t2026-11-25 07:00\t2026-11-25 07:00\t3\t\t\t\t\t0\t0\t0\t\t0\t0\t",
             "BIP\t1003\tCONCRETAGEM\t2026-11-25 14:00\t2026-11-25 14:10\t3\t\t\t\t\t0\t0\t0\t\t0\t0\t",
