@@ -108,8 +108,7 @@ def resumo_ficha(itens: list) -> str:
 
 def cordoalhas(itens: list, comprimento_m: float | None) -> list[dict]:
     """Cabos de protensão da peça (aço protendido do Plannix), por bitola: quantidade de cabos e produto.
-    Quantidade = soma das quantidades das posições; sem ela (leitura antiga), comprimento total ÷ comprimento da peça
-    quando dá número inteiro (cabo corrido de ponta a ponta). Sem como saber, a quantidade fica em branco."""
+    Quantidade = soma das quantidades das posições do Plannix; sem ela, fica em branco (nunca estimada)."""
     out: dict[str, dict] = {}
     for i in itens or []:
         if not i.get("prot") or i.get("origem", "peca") != "peca":
@@ -123,14 +122,9 @@ def cordoalhas(itens: list, comprimento_m: float | None) -> list[dict]:
         if q:
             x["n"] += q
             continue
+        # sem a quantidade do Plannix não dá para calcular: o comprimento do Plannix não é por cabo (dava 9 onde o
+        # projeto tem 3). Fica em branco até a leitura com a quantidade (aco.sql da atualização 19).
         x["exato"] = False
-        try:
-            n = float(i.get("compr") or 0) / (float(comprimento_m) * 100) if comprimento_m else 0
-        except (TypeError, ValueError, ZeroDivisionError):
-            n = 0
-        if n >= 0.95 and abs(n - round(n)) <= 0.06:
-            x["n"] += round(n)
-        else:
-            x["falha"] = True
+        x["falha"] = True
     return [{"bitola": bitola_txt(x["bitola"]), "produto": x["produto"], "n": None if x["falha"] or not x["n"] else int(round(x["n"])),
              "exato": x["exato"]} for x in out.values()]
