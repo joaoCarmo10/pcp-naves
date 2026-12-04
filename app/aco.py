@@ -109,25 +109,28 @@ def resumo_ficha(itens: list) -> str:
 def cordoalhas(itens: list, comprimento_m: float | None) -> list[dict]:
     """Cabos de protensão da peça (aço protendido do Plannix), por bitola: quantidade de cabos e produto.
     Quantidade = soma das quantidades das posições; sem ela (leitura antiga), comprimento total ÷ comprimento da peça
-    quando dá número inteiro (cabo corrido de ponta a ponta)."""
+    quando dá número inteiro (cabo corrido de ponta a ponta). Sem como saber, a quantidade fica em branco."""
     out: dict[str, dict] = {}
     for i in itens or []:
         if not i.get("prot") or i.get("origem", "peca") != "peca":
             continue
         b = str(i.get("bitola") or "").strip()
-        x = out.setdefault(b, {"bitola": b, "produto": i.get("produto") or "", "n": 0.0, "exato": True})
-        if i.get("qtd"):
-            x["n"] += float(i["qtd"])
+        x = out.setdefault(b, {"bitola": b, "produto": i.get("produto") or "", "n": 0, "exato": True, "falha": False})
+        try:
+            q = float(i["qtd"]) if i.get("qtd") else None
+        except (TypeError, ValueError):
+            q = None
+        if q:
+            x["n"] += q
+            continue
+        x["exato"] = False
+        try:
+            n = float(i.get("compr") or 0) / (float(comprimento_m) * 100) if comprimento_m else 0
+        except (TypeError, ValueError, ZeroDivisionError):
+            n = 0
+        if n >= 0.95 and abs(n - round(n)) <= 0.06:
+            x["n"] += round(n)
         else:
-            x["exato"] = False
-            if comprimento_m and i.get("compr"):
-                n = float(i["compr"]) / (comprimento_m * 100)
-                if n >= 0.95 and abs(n - round(n)) <= 0.06:
-                    x["n"] += round(n)
-                    continue
-            x["n"] = None if not x["n"] else x["n"]
-    res = []
-    for x in out.values():
-        n = x["n"]
-        res.append({"bitola": bitola_txt(x["bitola"]), "produto": x["produto"], "n": int(round(n)) if n else None, "exato": x["exato"]})
-    return res
+            x["falha"] = True
+    return [{"bitola": bitola_txt(x["bitola"]), "produto": x["produto"], "n": None if x["falha"] or not x["n"] else int(round(x["n"])),
+             "exato": x["exato"]} for x in out.values()]

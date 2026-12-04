@@ -135,7 +135,10 @@ def _cabos(c, itens, comprimento, _aco) -> list[dict]:
     Plannix."""
     if c is not None and c.cordoalhas:
         return [{"n": c.cordoalhas, "bitola": f"Ø{c.cord_diam}" if c.cord_diam else "", "produto": "", "fonte": "prancha"}]
-    return [{**x, "fonte": "Plannix"} for x in _aco.cordoalhas(itens or [], comprimento)]
+    try:
+        return [{**x, "fonte": "Plannix"} for x in _aco.cordoalhas(itens or [], comprimento)]
+    except Exception:   # dado estranho no aço não pode derrubar o quadro
+        return []
 
 
 def _complementos_card(comp, fch) -> dict:
