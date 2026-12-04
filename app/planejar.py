@@ -75,6 +75,12 @@ def faltantes(db: Session, rev: RevisaoProg | None) -> list[dict]:
         ja = programados(db, rev)
         atras = {c for (c,) in db.execute(select(ItemProg.codigo).where(ItemProg.revisao_id == rev.id, ItemProg.codigo.is_not(None),
                                                                         ItemProg.data < hoje_bahia()))} - ja
+    # de cada atrasada: a 1ª data em que foi programada e a fôrma
+    prog_atras: dict[str, tuple] = {}
+    if atras:
+        for c, d, f in db.execute(select(ItemProg.codigo, ItemProg.data, ItemProg.forma).where(
+                ItemProg.revisao_id == rev.id, ItemProg.codigo.in_(atras)).order_by(ItemProg.data.desc())):
+            prog_atras[c] = (d, f)
     armadas_app = {c for (c,) in db.execute(select(Armacao.codigo).where(Armacao.codigo.is_not(None)))}
     from . import autodoc
     from . import cadastro as cad
@@ -101,13 +107,16 @@ def faltantes(db: Session, rev: RevisaoProg | None) -> list[dict]:
             mini = f"c/{c.id}" if c and c.arquivo else (f"d/{dz.id}" if dz is not None and getattr(dz, "arquivo", "") else None)
             mv = mn.assinatura(mn.enquadramento(enq, mini[0], int(mini[2:]), o.id, p.produto)) if mini else ""
             g = grupos[k] = {"obra": o.nome, "prio": o.prioridade or 99, "peca": p.peca, "secao": p.secao, "comp": p.comprimento,
-                             "produto": p.produto, "codigos": [], "armadas": 0, "atrasadas": 0,
+                             "produto": p.produto, "codigos": [], "armadas": 0, "atrasadas": 0, "atras_desde": "", "atras_forma": "",
                              "prot": c.protensao if c else None, "aco": round(c.aco_passivo) if c and c.aco_passivo else None,
                              "e2": (c.etapa2_obs or "sim") if c and c.segunda_etapa else None,
                              "ad": autodoc.resumo(dz), "mini": mini, "mv": mv, "oid": o.id, **_complementos_card(comps.get(p.codigo), fch)}
         g["codigos"].append(p.codigo)
         if p.codigo in atras:
             g["atrasadas"] += 1
+            d0, f0 = prog_atras.get(p.codigo, (None, ""))
+            if d0 and (not g["atras_desde"] or d0.isoformat() < g["atras_desde"]):
+                g["atras_desde"], g["atras_forma"] = d0.isoformat(), f0 or ""
         if p.hora_armacao or p.codigo in armadas_app:
             g["armadas"] += 1
     out = list(grupos.values())

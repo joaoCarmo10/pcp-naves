@@ -2306,6 +2306,7 @@ def test_rascunhos_feriado_e_aprovacao(cliente, monkeypatch):
     assert not j["ok"] and "não se edita" in j["erro"]
     hq = cliente.get(f"/planejar?rev={of_id}&de=2026-12-07&ate=2026-12-12").text
     assert "plano oficial" in hq and "Ajustar este período num rascunho" in hq and "Feriado na Bahia" in hq
+    assert "Atrasadas (1)" in hq and '"atras_desde": "2026-12-01"' in hq and '"atras_forma": "N1 - F4 40x40 (16m)"' in hq   # botão atrasadas
     # gera o rascunho da próxima semana
     assert "começa depois de hoje" in cliente.post("/planejar/rascunhos/gerar", data={"de": "2026-12-03", "ate": "2026-12-12"}).text
     r = cliente.post("/planejar/rascunhos/gerar", data={"de": "2026-12-07", "ate": "2026-12-12"}, follow_redirects=False)

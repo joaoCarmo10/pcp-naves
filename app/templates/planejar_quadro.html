@@ -85,6 +85,8 @@
       <select id="f-obra" aria-label="Obra"><option value="">Todas as obras</option>{% for o in obras %}<option>{{ o }}</option>{% endfor %}</select>
       <div style="display:flex;gap:4px;min-width:0"><select id="f-prod" aria-label="Tipo de peça" style="flex:1;min-width:0"><option value="">Todos os tipos</option>{% for p in produtos %}<option>{{ p }}</option>{% endfor %}</select>
         <input id="f-busca" type="search" placeholder="Peça ou seção" aria-label="Buscar peça ou seção" style="flex:1;min-width:0;width:100%"></div>
+      {% set n_atr = falt|sum(attribute='atrasadas') %}
+      <button type="button" id="f-atr" class="pq-atr{{ ' tem' if n_atr }}" aria-pressed="false" title="Mostrar só as peças programadas em dia que já passou, não concretadas e ainda sem lugar no plano, da mais antiga para a mais nova">Atrasadas{% if n_atr %} ({{ n_atr }}){% endif %}</button>
       <div style="display:flex;gap:12px"><label class="meta" style="flex-direction:row;align-items:center;gap:4px"><input id="f-arm" type="checkbox" style="width:auto"> só armadas</label>
         <label class="meta" style="flex-direction:row;align-items:center;gap:4px" title="Miniatura do desenho do projeto em cada peça (clique para ampliar)"><input id="f-mini" type="checkbox" style="width:auto" checked> desenhos</label></div>
     </div>
@@ -147,6 +149,12 @@ const FALT = {{ falt|tojson }};
 (() => {
   const lista = document.getElementById("lf-itens"), n = document.getElementById("lf-n");
   const fo = document.getElementById("f-obra"), fp = document.getElementById("f-prod"), fb = document.getElementById("f-busca"), fa = document.getElementById("f-arm"), fm = document.getElementById("f-mini");
+  const fat = document.getElementById("f-atr");
+  const atrOn = () => fat.getAttribute("aria-pressed") === "true";
+  const hojeISO = "{{ hoje.isoformat() }}";
+  const diasAtr = iso => Math.round((new Date(hojeISO) - new Date(iso)) / 86400000);
+  const ddmm = iso => iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) : "";
+  fat.addEventListener("click", () => { fat.setAttribute("aria-pressed", atrOn() ? "false" : "true"); fat.classList.toggle("on", atrOn()); desenha(); try { guarda(); } catch (e) {} });
   try { fm.checked = localStorage.getItem("planejar_mini") !== "0"; } catch (e) {}
   fm.addEventListener("change", () => { try { localStorage.setItem("planejar_mini", fm.checked ? "1" : "0"); } catch (e) {} desenha(); });
   const fmtq = v => Number(v).toLocaleString("pt-BR", {maximumFractionDigits: 2});
@@ -161,12 +169,13 @@ const FALT = {{ falt|tojson }};
   function desenha() {
     const b = fb.value.trim().toUpperCase();
     const gs = FALT.map((g, i) => [g, i]).filter(([g]) => (!fo.value || g.obra === fo.value) && (!fp.value || g.produto === fp.value)
-      && (!fa.checked || g.armadas) && (!b || (g.peca + " " + (g.secao || "")).toUpperCase().includes(b)));
+      && (!fa.checked || g.armadas) && (!atrOn() || g.atrasadas) && (!b || (g.peca + " " + (g.secao || "")).toUpperCase().includes(b)));
+    if (atrOn()) gs.sort((x, y) => (x[0].atras_desde || "9").localeCompare(y[0].atras_desde || "9"));
     n.textContent = `${gs.reduce((s, [g]) => s + g.codigos.length, 0)} un.`;
     lista.innerHTML = gs.slice(0, 400).map(([g, i]) => `
       <div class="pq-item${g.ad && g.ad.bloqueado ? " bloq" : ""}" draggable="true" data-i="${i}">
         <div><b>${esc(g.peca)}</b> <span class="meta">${esc(g.produto)} · ${esc(g.secao)}${g.comp ? " · " + num(g.comp, 2) + " m" : ""}</span></div>
-        <div class="meta">${esc(g.obra)}${g.armadas ? ` · <span class="tag-ok">${g.armadas} armada(s)</span>` : ""}${g.atrasadas ? ` · <b style="color:#d84315" title="Programadas em dia que já passou e não feitas: voltaram para a lista">${g.atrasadas} atrasada(s)</b>` : ""}${g.ad && g.ad.bloqueado ? ' · <b style="color:#a4161a">desenho bloqueado</b>' : ""}${g.e2 ? " · 2ª etapa" : ""}</div>
+        <div class="meta">${esc(g.obra)}${g.armadas ? ` · <span class="tag-ok">${g.armadas} armada(s)</span>` : ""}${g.atrasadas ? ` · <b style="color:#d84315" title="Programadas em dia que já passou e não feitas: voltaram para a lista">${g.atrasadas} atrasada(s)</b>` : ""}${g.atrasadas && g.atras_desde ? `<span style="display:block;color:#d84315">desde ${ddmm(g.atras_desde)} (${diasAtr(g.atras_desde)} dias) · ${esc(g.atras_forma)}</span>` : ""}${g.ad && g.ad.bloqueado ? ' · <b style="color:#a4161a">desenho bloqueado</b>' : ""}${g.e2 ? " · 2ª etapa" : ""}</div>
         ${comps(g)}${mini(g)}
         <label class="pq-qtd">qtd <input type="number" min="1" max="${g.codigos.length}" value="1" aria-label="Quantas unidades de ${esc(g.peca)}"> de ${g.codigos.length}</label>
       </div>`).join("") + (gs.length > 400 ? `<p class="meta">Mostrando 400 de ${gs.length}. Use os filtros.</p>` : "");
@@ -174,8 +183,8 @@ const FALT = {{ falt|tojson }};
   // filtros da lista sobrevivem ao recarregar depois de arrastar (por aba do navegador)
   const CH = "pq-filtros";
   try { const v = JSON.parse(sessionStorage.getItem(CH) || "null");
-    if (v) { if ([...fo.options].some(o => o.value === v.o)) fo.value = v.o; if ([...fp.options].some(o => o.value === v.p)) fp.value = v.p; fb.value = v.b || ""; fa.checked = !!v.a; } } catch (e) {}
-  const guarda = () => { try { sessionStorage.setItem(CH, JSON.stringify({o: fo.value, p: fp.value, b: fb.value, a: fa.checked})); } catch (e) {} };
+    if (v) { if ([...fo.options].some(o => o.value === v.o)) fo.value = v.o; if ([...fp.options].some(o => o.value === v.p)) fp.value = v.p; fb.value = v.b || ""; fa.checked = !!v.a; if (v.t) { fat.setAttribute("aria-pressed", "true"); fat.classList.add("on"); } } } catch (e) {}
+  const guarda = () => { try { sessionStorage.setItem(CH, JSON.stringify({o: fo.value, p: fp.value, b: fb.value, a: fa.checked, t: atrOn()})); } catch (e) {} };
   [fo, fp, fa].forEach(e => e.addEventListener("change", () => { guarda(); desenha(); }));
   fb.addEventListener("input", () => { guarda(); desenha(); });
   desenha();
@@ -363,5 +372,8 @@ const FALT = {{ falt|tojson }};
 .pq-msg.ruim{background:#a4161a}
 @media print{.pq-lista,.filtros,.pq-x,.pq-setup-btn,.pq-sx,details:not(.pq-ac){display:none!important}.pq-grade{max-height:none;overflow:visible}@page{size:A3 landscape;margin:6mm}.pq-t thead th,.pq-t .pq-f{position:static}}
 @media (max-width:900px){.pq{flex-direction:column}.pq-lista{width:100%;position:static;max-height:300px}}
+  .pq-atr{align-self:flex-start;font-size:13px;padding:4px 12px;border-radius:14px;border:1px solid var(--linha);background:#fff;color:var(--texto);cursor:pointer}
+  .pq-atr.tem{border-color:#d84315;color:#d84315;font-weight:600}
+  .pq-atr.on{background:#d84315;color:#fff;border-color:#d84315}
 </style>
 {% endblock %}
