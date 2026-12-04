@@ -52,7 +52,8 @@ def importar(db: Session, conteudo: bytes) -> dict:
                            "bitola": str(r.get("Bitola", "")).strip(), "produto": str(r.get("Produto", "")).strip()[:60],
                            "prot": prot, "un": str(r.get("Un", "")).strip(), "kg": round(_f(r.get("Peso (kg)")), 3),
                            "kgq": round(_f(r.get("Peso x qtd")), 3),
-                           "compr": round(_f(r.get("Comprimento")), 3), "pos": int(_f(r.get("Posições")))})
+                           "compr": round(_f(r.get("Comprimento")), 3), "pos": int(_f(r.get("Posições"))),
+                           "qtd": _f(r.get("Qtd")) if str(r.get("Qtd", "")).strip() else None})
         total_pc[cod] = _f(r.get("Peso total peça"))
     # PESO do Plannix: total da posição ou de uma barra? Fica o que bate com o peso de aço da peça
     modo = "peso"
@@ -103,3 +104,30 @@ def resumo_ficha(itens: list) -> str:
         if not i.get("prot") and i.get("origem", "peca") == "peca":
             s[rotulo(i)] += i.get("kg") or 0
     return " · ".join(f"{k}: {v:.1f} kg".replace(".", ",") for k, v in sorted(s.items(), key=lambda kv: -kv[1]) if v)
+
+
+def cordoalhas(itens: list, comprimento_m: float | None) -> list[dict]:
+    """Cabos de protensão da peça (aço protendido do Plannix), por bitola: quantidade de cabos e produto.
+    Quantidade = soma das quantidades das posições; sem ela (leitura antiga), comprimento total ÷ comprimento da peça
+    quando dá número inteiro (cabo corrido de ponta a ponta)."""
+    out: dict[str, dict] = {}
+    for i in itens or []:
+        if not i.get("prot") or i.get("origem", "peca") != "peca":
+            continue
+        b = str(i.get("bitola") or "").strip()
+        x = out.setdefault(b, {"bitola": b, "produto": i.get("produto") or "", "n": 0.0, "exato": True})
+        if i.get("qtd"):
+            x["n"] += float(i["qtd"])
+        else:
+            x["exato"] = False
+            if comprimento_m and i.get("compr"):
+                n = float(i["compr"]) / (comprimento_m * 100)
+                if n >= 0.95 and abs(n - round(n)) <= 0.06:
+                    x["n"] += round(n)
+                    continue
+            x["n"] = None if not x["n"] else x["n"]
+    res = []
+    for x in out.values():
+        n = x["n"]
+        res.append({"bitola": bitola_txt(x["bitola"]), "produto": x["produto"], "n": int(round(n)) if n else None, "exato": x["exato"]})
+    return res

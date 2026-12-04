@@ -96,6 +96,9 @@ def faltantes(db: Session, rev: RevisaoProg | None) -> list[dict]:
     q = select(Peca, Obra).join(Obra).where(Peca.fabricada.is_(False), Obra.ativa.is_(True))
     linhas = list(db.execute(q))
     comps = {c.codigo: c for c in db.scalars(select(ComplementoPeca).where(ComplementoPeca.codigo.in_([p.codigo for p, _ in linhas] or [""])))}
+    from . import aco as _aco
+    from .models import AcoPeca
+    acos = {a.codigo: a.itens for a in db.scalars(select(AcoPeca).where(AcoPeca.codigo.in_([p.codigo for p, _ in linhas] or [""])))}
     for p, o in linhas:
         if p.codigo in ja:
             continue
@@ -110,7 +113,8 @@ def faltantes(db: Session, rev: RevisaoProg | None) -> list[dict]:
                              "produto": p.produto, "codigos": [], "armadas": 0, "atrasadas": 0, "atras_desde": "", "atras_forma": "",
                              "prot": c.protensao if c else None, "aco": round(c.aco_passivo) if c and c.aco_passivo else None,
                              "e2": (c.etapa2_obs or "sim") if c and c.segunda_etapa else None,
-                             "ad": autodoc.resumo(dz), "mini": mini, "mv": mv, "oid": o.id, **_complementos_card(comps.get(p.codigo), fch)}
+                             "ad": autodoc.resumo(dz), "mini": mini, "mv": mv, "oid": o.id, **_complementos_card(comps.get(p.codigo), fch),
+                             "cabos": _cabos(c, acos.get(p.codigo), p.comprimento, _aco)}
         g["codigos"].append(p.codigo)
         if p.codigo in atras:
             g["atrasadas"] += 1
@@ -124,6 +128,14 @@ def faltantes(db: Session, rev: RevisaoProg | None) -> list[dict]:
         g["codigos"].sort()
     out.sort(key=lambda g: (g["prio"], 0 if g["armadas"] else 1, g["obra"], g["produto"], chave_natural(g["peca"])))
     return out
+
+
+def _cabos(c, itens, comprimento, _aco) -> list[dict]:
+    """Cordoalhas da peça para o card: do cadastro da prancha (quantidade e diâmetro) ou, sem ele, do aço protendido do
+    Plannix."""
+    if c is not None and c.cordoalhas:
+        return [{"n": c.cordoalhas, "bitola": f"Ø{c.cord_diam}" if c.cord_diam else "", "produto": "", "fonte": "prancha"}]
+    return [{**x, "fonte": "Plannix"} for x in _aco.cordoalhas(itens or [], comprimento)]
 
 
 def _complementos_card(comp, fch) -> dict:
