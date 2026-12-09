@@ -168,15 +168,24 @@ def resumo(db: Session) -> dict | None:
             lista.append([m[0], m[1]])
         return mats[m]
 
-    entradas, movs, saidas = [], [], []
+    # entradas: o que foi lançado como entrada no estoque do Plannix (FBMOVIMENTOESTOQUE "E"); o certificado é só a rastreabilidade
+    # do lote e já vem ligado ao movimento. Saídas lançadas à mão ("S") entram junto das saídas da produção.
+    entradas, movs, saidas, certs = [], [], [], []
     for r in por["CERT"]:
         d = _d(r.get("Data"))
-        entradas.append([idx(_mat_qd(r) or _sem_nome(r)), d.strftime("%Y-%m-%d") if d else "", _f(r.get("Qtde")), r.get("Nota", ""),
-                         r.get("Certificado", ""), r.get("Unidade", ""), r.get("Mov", "")])
+        certs.append([idx(_mat_qd(r) or _sem_nome(r)), d.strftime("%Y-%m-%d") if d else "", _f(r.get("Qtde")), r.get("Nota", ""),
+                      r.get("Certificado", ""), r.get("Unidade", ""), r.get("Mov", "")])
+    inicio: dict[int, str] = {}
     for r in por["MOV"]:
-        d, s = _d(r.get("Data")), _sinal(r.get("Mov"))
-        movs.append([idx(mat_mov(r)), d.strftime("%Y-%m-%d") if d else "", _f(r.get("Qtde")) * (s or 1), r.get("Mov", ""), r.get("Unidade", ""),
-                     r.get("Obra", "")])
+        d, s_ = _d(r.get("Data")), _sinal(r.get("Mov"))
+        i, q, dd = idx(mat_mov(r)), _f(r.get("Qtde")), (d.strftime("%Y-%m-%d") if d else "")
+        movs.append([i, dd, q * (s_ or 1), r.get("Mov", ""), r.get("Unidade", ""), r.get("Obra", "")])
+        if s_ >= 0:
+            entradas.append([i, dd, q, r.get("Nota", ""), r.get("Certificado", ""), r.get("Unidade", ""), r.get("Obs", "")])
+            if dd and (i not in inicio or dd < inicio[i]):
+                inicio[i] = dd
+        else:
+            saidas.append([i, dd[:7], "(saída lançada no estoque)", "(saída lançada)", "", r.get("Unidade") or "", round(abs(q), 3), 0])
     saldo = {}
     for r in por["SALDO"]:
         i, d = idx(mat_mov(r)), _d(r.get("Data"))
@@ -197,15 +206,28 @@ def resumo(db: Session) -> dict | None:
             continue
         saidas.append([idx(m), (r.get("Chave") or "")[:7], r.get("Obra") or "(sem obra)", r.get("Seção") or "(sem seção)",
                        r.get("Grupo") or "", r.get("Unidade") or "", round(q, 3), int(_f(r.get("N")))])
+    # material sem nenhuma entrada: as saídas contam a partir do início do controle da classe (aço ou concreto)
+    classe = lambda i: "C" if lista[i][0] == "Concreto" else "A"
+    ini_cl: dict[str, str] = {}
+    for i, d in inicio.items():
+        if classe(i) not in ini_cl or d < ini_cl[classe(i)]:
+            ini_cl[classe(i)] = d
+    sem_ent = {}
+    for sd in saidas:
+        i = sd[0]
+        if i not in inicio and classe(i) in ini_cl:
+            sem_ent[i] = ini_cl[classe(i)]
+    diag["inicio_classe"] = ini_cl
     diag["insumo_sem_traco"] = sem_traco
     diag["tipo_material"] = {f: dict(Counter(r.get("Tipo material", "") or "(vazio)" for r in por[f])) for f in ("CERT", "MOV", "SALDO", "SAIDA")}
     diag["mov_codigos"] = dict(Counter(r.get("Mov", "") or "(vazio)" for r in por["MOV"]))
     datas = sorted(e[1] for e in entradas if e[1])
+    diag["certificados"] = len(certs)
     diag["primeira_entrada"] = datas[0] if datas else ""
     diag["chk"] = [[r.get("Chave"), _f(r.get("Qtde")), _f(r.get("V1")), _f(r.get("V2")), int(_f(r.get("N")))] for r in por["CHK"]]
 
     ordem = sorted(range(len(lista)), key=lambda i: _ordem(*lista[i]))
     nomes = {r.get("Obra"): r.get("Nome obra") for r in por["SAIDA"] if r.get("Obra") and r.get("Nome obra")}
-    return {"mats": lista, "ordem": ordem, "entradas": entradas, "movs": movs, "saidas": saidas,
+    return {"mats": lista, "ordem": ordem, "entradas": entradas, "movs": movs, "saidas": saidas, "inicio": {**sem_ent, **inicio}, "sem_entrada": sorted(sem_ent),
             "saldo": {i: [d.strftime("%Y-%m-%d"), v] for i, (d, v) in saldo.items()}, "minmax": minmax,
             "obras": nomes, "diag": diag, "hoje": datetime.now().strftime("%Y-%m")}

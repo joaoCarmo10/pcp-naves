@@ -22,7 +22,7 @@
 {% if not r %}
   <p>Ainda não chegou nada do Plannix. O notebook da sala precisa da atualização com o <code>estoque.sql</code>; depois de instalada, rode o <b>rodar_agora.bat</b>.</p>
 {% else %}
-<p class="es-nota"><b>Entradas</b>: o que foi cadastrado no Plannix (recebimento com certificado e nota). <b>Saídas</b>: consumo teórico da produção, peça a peça: aço pelo cadastro de armação no mês do 1º corte e dobra; insumos do concreto pelo traço no mês da concretagem. <b>Saldo</b> = entradas − saídas no período (não conta o que havia antes do 1º cadastro).</p>
+<p class="es-nota"><b>Entradas</b>: lançamentos de entrada no estoque do Plannix (quantidade de lançamentos e peso). <b>Saídas</b>: consumo teórico da produção, peça a peça (quantidade de peças e peso): aço pelo cadastro de armação no mês do 1º corte e dobra; insumos do concreto pelo traço no mês da concretagem; mais as saídas lançadas à mão no estoque. <b>Saldo</b> = entradas − saídas. As saídas de cada material só contam a partir do mês da 1ª entrada dele (início do controle no Plannix). Aço em kg; insumos na unidade do Plannix.</p>
 <div class="es-f">
   <label>Tipo<select id="fTipo"><option value="">Todos</option></select></label>
   <label>Material<select id="fMat"><option value="">Todos</option></select></label>
@@ -34,12 +34,12 @@
   <button type="button" class="sec" id="fLimpa">Limpar</button>
 </div>
 <p class="es-nota" id="avisoObra" hidden>Com obra ou seção filtrada, só as saídas valem: a entrada não é lançada por obra, então não há saldo.</p>
-<table class="es" id="tab"><thead><tr><th>Material</th><th>Entradas (somadas)</th><th>Saídas (somadas)</th><th>Saldo</th></tr></thead><tbody></tbody></table>
+<table class="es" id="tab"><thead><tr><th rowspan="2">Material</th><th colspan="2" style="text-align:center">Entradas (somadas)</th><th colspan="2" style="text-align:center">Saídas (somadas)</th><th rowspan="2">Saldo (kg)</th><th rowspan="2">Controle desde</th></tr><tr><th>Lançamentos</th><th>Peso (kg)</th><th>Peças</th><th>Peso (kg)</th></tr></thead><tbody></tbody></table>
 <details class="es-d"><summary>Saídas por obra e seção (filtro atual)</summary>
   <table class="es" id="tabOS" style="margin-top:6px"><thead><tr><th>Obra</th><th>Seção</th><th>Peças</th><th>Saídas</th></tr></thead><tbody></tbody></table>
 </details>
-<details class="es-d"><summary>Entradas cadastradas (notas e certificados, filtro atual)</summary>
-  <table class="es" id="tabE" style="margin-top:6px"><thead><tr><th>Material</th><th>Data</th><th>Qtde</th><th>Nota</th><th>Certificado</th><th>Status</th><th>Unidade</th></tr></thead><tbody></tbody></table>
+<details class="es-d"><summary>Entradas lançadas (notas e certificados, filtro atual)</summary>
+  <table class="es" id="tabE" style="margin-top:6px"><thead><tr><th>Material</th><th>Data</th><th>Peso (kg)</th><th>Nota</th><th>Certificado</th><th>Obs</th><th>Unidade</th></tr></thead><tbody></tbody></table>
 </details>
 <details class="es-d"><summary>Diagnóstico da leitura</summary><pre id="diag"></pre></details>
 <script>
@@ -60,7 +60,8 @@
   const unis = [...new Set([...R.saidas.map(s => s[5]), ...R.entradas.map(e => e[5])].filter(Boolean))].sort();
   opc($("fUni"), unis);
   if (unis.length < 2) $("lUni").hidden = true;
-  const ini = (R.diag.primeira_entrada || "").slice(0, 7);
+  const ini = "";
+  const INI = R.inicio || {}, SEM = new Set(R.sem_entrada || []);
   const st = (() => { try { return JSON.parse(localStorage.getItem("estoque_f") || "{}"); } catch (e) { return {}; } })();
   const mats = () => { const t = $("fTipo").value, s = $("fMat"), v = s.value;
     s.length = 1; opc(s, ORD.filter(i => usados.has(i) && (!t || M[i][0] === t)).map(String), i => M[i][1]); s.value = [...s.options].some(o => o.value === v) ? v : ""; };
@@ -72,27 +73,28 @@
     try { localStorage.setItem("estoque_f", JSON.stringify({t, m, s: sc, o: ob, u, de, ate})); } catch (e) {}
     const okMat = i => (!t || M[i][0] === t) && (!m || String(i) === m);
     const okMes = mes => (!de || mes >= de) && (!ate || mes <= ate);
+    const okSai = (i, mes) => okMes(mes) && (!INI[i] || mes >= INI[i].slice(0, 7));
     const semEnt = !!(sc || ob);
     $("avisoObra").hidden = !semEnt;
-    const ent = {}, sai = {}, os = {};
+    const ent = {}, nent = {}, sai = {}, npc = {}, os = {};
     const E = R.entradas.filter(e => okMat(e[0]) && okMes(e[1].slice(0, 7)) && (!u || e[5] === u));
-    if (!semEnt) for (const e of E) ent[e[0]] = (ent[e[0]] || 0) + e[2];
+    if (!semEnt) for (const e of E) { ent[e[0]] = (ent[e[0]] || 0) + e[2]; nent[e[0]] = (nent[e[0]] || 0) + 1; }
     for (const s of R.saidas) {
-      if (!okMat(s[0]) || !okMes(s[1]) || (sc && s[3] !== sc) || (ob && s[2] !== ob) || (u && s[5] !== u)) continue;
-      sai[s[0]] = (sai[s[0]] || 0) + s[6];
+      if (!okMat(s[0]) || !okSai(s[0], s[1]) || (sc && s[3] !== sc) || (ob && s[2] !== ob) || (u && s[5] !== u)) continue;
+      sai[s[0]] = (sai[s[0]] || 0) + s[6]; npc[s[0]] = (npc[s[0]] || 0) + s[7];
       const k = s[2] + "\t" + s[3]; const x = os[k] || (os[k] = [s[2], s[3], 0, 0]); x[2] += s[7]; x[3] += s[6];
     }
     const linhas = []; let grp = null, gt = null; const tot = {};
-    const fecha = () => { if (gt && gt.n > 1) linhas.push(`<tr class="grp"><td>Total ${esc(grp)}</td><td>${semEnt ? "–" : fmt(gt.e)}</td><td>${fmt(gt.s)}</td><td class="${gt.e - gt.s < 0 ? "es-neg" : ""}">${semEnt ? "–" : fmt(gt.e - gt.s)}</td></tr>`); };
+    const fecha = () => { if (gt && gt.n > 1) linhas.push(`<tr class="grp"><td>Total ${esc(grp)}</td><td>${semEnt ? "–" : fmt(gt.ne)}</td><td>${semEnt ? "–" : fmt(gt.e)}</td><td>${fmt(gt.np)}</td><td>${fmt(gt.s)}</td><td class="${gt.e - gt.s < 0 && !semEnt ? "es-neg" : ""}">${semEnt ? "–" : fmt(gt.e - gt.s)}</td><td></td></tr>`); };
     for (const i of ORD) {
       if (!(i in ent) && !(i in sai)) continue;
       const tp = M[i][0];
-      if (tp !== grp) { fecha(); grp = tp; gt = {e: 0, s: 0, n: 0}; linhas.push(`<tr class="grp"><td colspan="4">${esc(tp)}</td></tr>`); }
-      const e = ent[i] || 0, s = sai[i] || 0; gt.e += e; gt.s += s; gt.n++;
-      linhas.push(`<tr><td>${esc(M[i][1])}</td><td>${semEnt ? "–" : fmt(e)}</td><td>${fmt(s)}</td><td class="${e - s < 0 && !semEnt ? "es-neg" : ""}"><b>${semEnt ? "–" : fmt(e - s)}</b></td></tr>`);
+      if (tp !== grp) { fecha(); grp = tp; gt = {e: 0, s: 0, ne: 0, np: 0, n: 0}; linhas.push(`<tr class="grp"><td colspan="7">${esc(tp)}</td></tr>`); }
+      const e = ent[i] || 0, s = sai[i] || 0; gt.e += e; gt.s += s; gt.ne += nent[i] || 0; gt.np += npc[i] || 0; gt.n++;
+      linhas.push(`<tr><td>${esc(M[i][1])}</td><td>${semEnt ? "–" : fmt(nent[i] || 0)}</td><td>${semEnt ? "–" : fmt(e)}</td><td>${fmt(npc[i] || 0)}</td><td>${fmt(s)}</td><td class="${e - s < 0 && !semEnt ? "es-neg" : ""}"><b>${semEnt ? "–" : fmt(e - s)}</b></td><td>${INI[i] ? esc(INI[i].split("-").reverse().join("/")) + (SEM.has(i) ? " (sem entrada)" : "") : "sem entrada"}</td></tr>`);
     }
     fecha();
-    $("tab").tBodies[0].innerHTML = linhas.join("") || `<tr><td colspan="4">Nada com esses filtros.</td></tr>`;
+    $("tab").tBodies[0].innerHTML = linhas.join("") || `<tr><td colspan="7">Nada com esses filtros.</td></tr>`;
     $("tabOS").tBodies[0].innerHTML = Object.values(os).sort((a, b) => b[3] - a[3]).slice(0, 300)
       .map(x => `<tr><td>${esc(x[0])}</td><td>${esc(x[1])}</td><td>${fmt(x[2])}</td><td>${fmt(x[3])}</td></tr>`).join("");
     $("tabE").tBodies[0].innerHTML = E.sort((a, b) => b[1].localeCompare(a[1]))
@@ -102,7 +104,7 @@
   for (const id of ["fMat", "fSec", "fObra", "fUni", "fDe", "fAte"]) $(id).addEventListener("change", render);
   $("fLimpa").addEventListener("click", () => { for (const id of ["fTipo", "fSec", "fObra", "fUni", "fAte"]) $(id).value = ""; $("fDe").value = ini; mats(); render(); });
   const d = R.diag;
-  $("diag").textContent = [`Linhas por fonte: ${JSON.stringify(d.por_fonte)}`, `1ª entrada cadastrada: ${d.primeira_entrada || "–"}`,
+  $("diag").textContent = [`Linhas por fonte: ${JSON.stringify(d.por_fonte)}`, `1ª entrada lançada: ${d.primeira_entrada || "–"} · início do controle: ${JSON.stringify(d.inicio_classe)} · certificados: ${d.certificados}`,
     `Peso do aço das saídas: ${JSON.stringify(d.peso_aco)}`, `Código dos movimentos lido como: ${d.via} ${JSON.stringify(d.votos)}`,
     `Códigos de movimento: ${JSON.stringify(d.mov_codigos)}`, `Tipo de material: ${JSON.stringify(d.tipo_material)}`,
     `Insumos sem traço nas saídas: ${d.insumo_sem_traco}`,
