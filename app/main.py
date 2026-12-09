@@ -1572,7 +1572,32 @@ def estoque_ver(request: Request, db: Session = Depends(get_db)):
     """Estoque de aço (CA-50, CA-60...) pelo Plannix: entradas cadastradas menos saídas."""
     from . import estoque_aco
     return tpl.TemplateResponse(request, "estoque.html", {"r": estoque_aco.resumo(db), "info": estoque_aco.info(db),
-                                                           "erro": json.loads(_cfg(db, "estoque_erro") or "null")})
+                                                           "erro": json.loads(_cfg(db, "estoque_erro") or "null"),
+                                                           "pode": request.state.nivel_pagina >= 2, "flash": request.session.pop("flash", None)})
+
+
+@app.post("/estoque/contagem")
+async def estoque_contagem(request: Request, db: Session = Depends(get_db)):
+    """Contagem física do inventário por material (kg): vira o estoque de partida da tela de estoque."""
+    from . import estoque_aco
+    f = await request.form()
+    data = str(f.get("data", "")).strip()
+    try:
+        datetime.strptime(data, "%Y-%m-%d")
+    except ValueError:
+        _flash(request, "Erro: informe a data da contagem.")
+        return RedirectResponse("/estoque", status_code=303)
+    itens = {}
+    for k, v in f.multi_items():
+        if k.startswith("kg_") and str(v).strip():
+            nome = str(f.get("nome_" + k[3:], "")).strip()
+            q = _num(str(v))
+            if nome and q is not None and q >= 0:
+                itens[nome] = round(q * (1000 if f.get("un") == "t" else 1), 3)
+    estoque_aco.gravar_contagem(db, data, itens, _quem(request))
+    db.commit()
+    _flash(request, f"Contagem de {datetime.strptime(data, '%Y-%m-%d'):%d/%m/%Y} salva: {len(itens)} materiais.")
+    return RedirectResponse("/estoque", status_code=303)
 
 
 @app.post("/api/etapas/erro")

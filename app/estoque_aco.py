@@ -60,6 +60,21 @@ def importar(db: Session, conteudo: bytes) -> dict:
     return {"linhas": len(linhas), "por_fonte": dict(Counter(r["Fonte"] for r in linhas))}
 
 
+# contagem física do inventário de 14/11/2026 (passada pelo estagiário em 09/12), em kg; o 5,0 mm é CA-60 no Plannix
+CONTAGEM_INICIAL = {"data": "2026-11-14", "quem": "estagiário (mensagem de 09/12)", "itens": {
+    "CA-50 Ø25,0": 6000, "CA-50 Ø20,0": 24000, "CA-50 Ø16,0": 36000, "CA-50 Ø12,5": 54000, "CA-50 Ø10,0": 74000,
+    "CA-50 Ø8,0": 16000, "CA-50 Ø6,3": 12000, "CA-60 Ø5,0": 3000, "CA-70 Ø20,0": 29000, "CA-70 Ø16,0": 20000}}
+
+
+def contagem(db: Session) -> dict:
+    v = _cfg(db, "estoque_contagem")
+    return json.loads(v) if v else CONTAGEM_INICIAL
+
+
+def gravar_contagem(db: Session, data: str, itens: dict, quem: str) -> None:
+    _grava(db, "estoque_contagem", json.dumps({"data": data, "quem": quem, "itens": itens}, ensure_ascii=False))
+
+
 def info(db: Session) -> dict | None:
     return json.loads(_cfg(db, "estoque_banco") or "null")
 
@@ -118,6 +133,12 @@ def _sinal(mov: str) -> int:
     if m[:1] in ("S", "B", "-") or m.startswith("SAI"):
         return -1
     return 0
+
+
+def _ordem_nome(nome: str) -> tuple[str, str]:
+    """('CA-50', 'CA-50 Ø10,0') a partir do nome mostrado; insumo do concreto sem bitola."""
+    t = nome.split(" ")[0]
+    return (t, nome) if re.match(r"^(CA|CP)-", t) else ("Concreto", nome)
 
 
 def _ordem(tipo: str, nome: str):
@@ -238,8 +259,14 @@ def resumo(db: Session) -> dict | None:
     diag["primeira_entrada"] = datas[0] if datas else ""
     diag["chk"] = [[r.get("Chave"), _f(r.get("Qtde")), _f(r.get("V1")), _f(r.get("V2")), int(_f(r.get("N")))] for r in por["CHK"]]
 
+    # contagem física do inventário: por nome do material
+    cont = contagem(db)
+    cont_idx = {idx(_ordem_nome(n)): kg for n, kg in cont.get("itens", {}).items()}
+    # ajuste que foi a 1a entrada do material (nada antes): aí o ajuste é a própria contagem
+    ajuste_eh_contagem = sorted(i for i, a in ajuste.items() if inicio.get(i) == a[0])
     ordem = sorted(range(len(lista)), key=lambda i: _ordem(*lista[i]))
     nomes = {r.get("Obra"): r.get("Nome obra") for r in por["SAIDA"] if r.get("Obra") and r.get("Nome obra")}
     return {"mats": lista, "ordem": ordem, "entradas": entradas, "movs": movs, "saidas": saidas, "inicio": {**sem_ent, **inicio}, "sem_entrada": sorted(sem_ent), "ajuste": ajuste,
+            "contagem": {"data": cont.get("data", ""), "quem": cont.get("quem", ""), "kg": cont_idx}, "aj_cont": ajuste_eh_contagem,
             "saldo": {i: [d.strftime("%Y-%m-%d"), v] for i, (d, v) in saldo.items()}, "minmax": minmax,
             "obras": nomes, "diag": diag, "hoje": datetime.now().strftime("%Y-%m")}
