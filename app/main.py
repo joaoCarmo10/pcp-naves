@@ -1596,7 +1596,7 @@ async def estoque_contagem(request: Request, db: Session = Depends(get_db)):
                 itens[nome] = round(q * (1000 if f.get("un") == "t" else 1), 3)
     estoque_aco.gravar_contagem(db, data, itens, _quem(request))
     db.commit()
-    _flash(request, f"Referência de {datetime.strptime(data, '%Y-%m-%d'):%d/%m/%Y} salva: {len(itens)} materiais.")
+    _flash(request, f"Contagem de {datetime.strptime(data, '%Y-%m-%d'):%d/%m/%Y} salva: {len(itens)} materiais.")
     return RedirectResponse("/estoque", status_code=303)
 
 
