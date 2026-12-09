@@ -31,6 +31,7 @@
   <label id="lUni">Unidade<select id="fUni"><option value="">Todas</option></select></label>
   <label>De<input type="month" id="fDe"></label>
   <label>Até<input type="month" id="fAte"></label>
+  <label style="flex-direction:row;align-items:center;gap:6px;white-space:nowrap"><input type="checkbox" id="fAj" style="width:auto"> sem ajustes de estoque</label>
   <button type="button" class="sec" id="fLimpa">Limpar</button>
 </div>
 <p class="es-nota" id="avisoObra" hidden>Com obra ou seção filtrada, só as saídas valem: a entrada não é lançada por obra, então não há saldo.</p>
@@ -62,6 +63,7 @@
   if (unis.length < 2) $("lUni").hidden = true;
   const ini = "";
   const INI = R.inicio || {}, SEM = new Set(R.sem_entrada || []);
+  const AJ = /ajuste|zerar|contagem|invent/i;
   const st = (() => { try { return JSON.parse(localStorage.getItem("estoque_f") || "{}"); } catch (e) { return {}; } })();
   const mats = () => { const t = $("fTipo").value, s = $("fMat"), v = s.value;
     s.length = 1; opc(s, ORD.filter(i => usados.has(i) && (!t || M[i][0] === t)).map(String), i => M[i][1]); s.value = [...s.options].some(o => o.value === v) ? v : ""; };
@@ -77,7 +79,8 @@
     const semEnt = !!(sc || ob);
     $("avisoObra").hidden = !semEnt;
     const ent = {}, nent = {}, sai = {}, npc = {}, os = {};
-    const E = R.entradas.filter(e => okMat(e[0]) && okMes(e[1].slice(0, 7)) && (!u || e[5] === u));
+    const aj = $("fAj").checked;
+    const E = R.entradas.filter(e => okMat(e[0]) && okMes(e[1].slice(0, 7)) && (!u || e[5] === u) && !(aj && AJ.test(e[6] || "")));
     if (!semEnt) for (const e of E) { ent[e[0]] = (ent[e[0]] || 0) + e[2]; nent[e[0]] = (nent[e[0]] || 0) + 1; }
     for (const s of R.saidas) {
       if (!okMat(s[0]) || !okSai(s[0], s[1]) || (sc && s[3] !== sc) || (ob && s[2] !== ob) || (u && s[5] !== u)) continue;
@@ -101,7 +104,7 @@
       .map(e => `<tr><td>${esc(M[e[0]][1])}</td><td>${esc(e[1].split("-").reverse().join("/"))}</td><td>${fmt(e[2])}</td><td>${esc(e[3])}</td><td>${esc(e[4])}</td><td>${esc(e[6])}</td><td>${esc(e[5])}</td></tr>`).join("");
   }
   $("fTipo").addEventListener("change", () => { mats(); render(); });
-  for (const id of ["fMat", "fSec", "fObra", "fUni", "fDe", "fAte"]) $(id).addEventListener("change", render);
+  for (const id of ["fMat", "fSec", "fObra", "fUni", "fDe", "fAte", "fAj"]) $(id).addEventListener("change", render);
   $("fLimpa").addEventListener("click", () => { for (const id of ["fTipo", "fSec", "fObra", "fUni", "fAte"]) $(id).value = ""; $("fDe").value = ini; mats(); render(); });
   const d = R.diag;
   $("diag").textContent = [`Linhas por fonte: ${JSON.stringify(d.por_fonte)}`, `1ª entrada lançada: ${d.primeira_entrada || "–"} · início do controle: ${JSON.stringify(d.inicio_classe)} · certificados: ${d.certificados}`,
