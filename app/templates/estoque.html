@@ -22,7 +22,7 @@
 {% if not r %}
   <p>Ainda não chegou nada do Plannix. O notebook da sala precisa da atualização com o <code>estoque.sql</code>; depois de instalada, rode o <b>rodar_agora.bat</b>.</p>
 {% else %}
-<p class="es-nota"><b>Inventário</b>: o último ajuste de estoque lançado no Plannix vale como o estoque contado naquele dia (o de 14/11/2026 foi o inventário). <b>Entradas</b>: lançamentos de entrada depois do inventário (quantidade de lançamentos e peso). <b>Saídas</b>: consumo teórico da produção a partir do dia seguinte ao inventário, peça a peça (quantidade de peças e peso): aço pelo cadastro de armação no 1º corte e dobra da peça, insumos do concreto pelo traço na concretagem, mais as saídas lançadas à mão no estoque. <b>Saldo</b> = inventário + entradas − saídas. Aço em kg; insumos na unidade do Plannix.</p>
+<p class="es-nota"><b>Inventário</b>: o último ajuste de estoque lançado no Plannix vale como o estoque contado naquele dia (o de 14/11/2026 foi o inventário). <b>Entradas</b>: lançamentos de entrada depois do inventário (quantidade de lançamentos e peso). <b>Saídas</b>: consumo teórico da produção a partir do dia seguinte ao inventário, peça a peça (quantidade de peças e peso): aço pelo cadastro de armação no 1º corte e dobra da peça, insumos do concreto pelo traço na concretagem, mais as saídas lançadas à mão no estoque. <b>Saldo</b> = inventário + entradas − saídas. Material sem ajuste no inventário ("sem contagem") parte de zero na data do inventário. Aço em kg; insumos na unidade do Plannix.</p>
 <div class="es-f">
   <label>Base<select id="fBase"><option value="inv">Inventário (último ajuste)</option><option value="hist">Todo o histórico</option></select></label>
   <label>Tipo<select id="fTipo"><option value="">Todos</option></select></label>
@@ -71,6 +71,9 @@
   $("fBase").value = st.base || "inv"; $("fTipo").value = st.t || ""; mats(); $("fMat").value = st.m || ""; $("fSec").value = st.s || ""; $("fObra").value = st.o || "";
   $("fUni").value = st.u || ""; $("fDe").value = st.de || ini; $("fAte").value = st.ate || "";
   const AJU = R.ajuste || {};
+  const cls = i => M[i][0] === "Concreto" ? "C" : "A";
+  const INV = {};      // data do inventário de cada classe (aço/concreto): material sem ajuste parte dela com estoque zero
+  for (const [i, a] of Object.entries(AJU)) if (!INV[cls(i)] || a[0] > INV[cls(i)]) INV[cls(i)] = a[0];
   const depois = (k, d) => k.length > 7 ? k > d : k > d.slice(0, 7);
   const br = d => d ? d.split("-").reverse().join("/") : "";
   function render() {
@@ -78,7 +81,7 @@
     const de = $("fDe").value, ate = $("fAte").value;
     try { localStorage.setItem("estoque_f", JSON.stringify({base, t, m, s: sc, o: ob, u, de, ate})); } catch (e) {}
     $("lDe").hidden = base === "inv";
-    const anc = i => base === "inv" ? AJU[i] : null;
+    const anc = i => base !== "inv" ? null : AJU[i] || (INV[cls(i)] ? [INV[cls(i)], 0, true] : null);
     const okMat = i => (!t || M[i][0] === t) && (!m || String(i) === m);
     const okAte = k => !ate || k.slice(0, 7) <= ate;
     const okDe = k => base === "inv" || !de || k.slice(0, 7) >= de;
@@ -100,12 +103,12 @@
       linhas.push(`<tr class="grp"><td>Total ${esc(grp)}</td><td></td>${td(fmt(gt.i))}${td(fmt(gt.ne))}${td(fmt(gt.e))}<td>${fmt(gt.np)}</td><td>${fmt(gt.s)}</td>${td(fmt(sd), sd < 0 && !semEnt ? "es-neg" : "")}</tr>`); } };
     for (const i of ORD) {
       const a = anc(i);
-      if (!(i in ent) && !(i in sai) && !(a && okMat(i) && !semEnt)) continue;
+      if (!(i in ent) && !(i in sai) && !(a && !a[2] && okMat(i) && !semEnt)) continue;
       const tp = M[i][0];
       if (tp !== grp) { fecha(); grp = tp; gt = {i: 0, e: 0, s: 0, ne: 0, np: 0, n: 0}; linhas.push(`<tr class="grp"><td colspan="8">${esc(tp)}</td></tr>`); }
       const inv = a ? a[1] : 0, e = ent[i] || 0, s = sai[i] || 0, sd = inv + e - s;
       gt.i += inv; gt.e += e; gt.s += s; gt.ne += nent[i] || 0; gt.np += npc[i] || 0; gt.n++;
-      const dt = a ? br(a[0]) : (base === "inv" ? "sem inventário" : "");
+      const dt = a ? br(a[0]) + (a[2] ? " · sem contagem" : "") : (base === "inv" ? "sem inventário" : "");
       linhas.push(`<tr><td>${esc(M[i][1])}</td><td>${semEnt ? "–" : dt}</td>${td(a ? fmt(inv) : "–")}${td(fmt(nent[i] || 0))}${td(fmt(e))}<td>${fmt(npc[i] || 0)}</td><td>${fmt(s)}</td>${td(`<b>${fmt(sd)}</b>`, sd < 0 && !semEnt ? "es-neg" : "")}</tr>`);
     }
     fecha();
