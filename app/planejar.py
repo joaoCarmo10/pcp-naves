@@ -114,7 +114,7 @@ def faltantes(db: Session, rev: RevisaoProg | None) -> list[dict]:
                              "prot": c.protensao if c else None, "aco": round(c.aco_passivo) if c and c.aco_passivo else None,
                              "e2": (c.etapa2_obs or "sim") if c and c.segunda_etapa else None,
                              "ad": autodoc.resumo(dz), "mini": mini, "mv": mv, "oid": o.id, **_complementos_card(comps.get(p.codigo), fch),
-                             "cabos": _cabos(c, acos.get(p.codigo), p.comprimento, _aco)}
+                             "cabos": _cabos(c, acos.get(p.codigo), p.comprimento, _aco), "acos": _tipos(acos.get(p.codigo), _aco)}
         g["codigos"].append(p.codigo)
         if p.codigo in atras:
             g["atrasadas"] += 1
@@ -128,6 +128,13 @@ def faltantes(db: Session, rev: RevisaoProg | None) -> list[dict]:
         g["codigos"].sort()
     out.sort(key=lambda g: (g["prio"], 0 if g["armadas"] else 1, g["obra"], g["produto"], chave_natural(g["peca"])))
     return out
+
+
+def _tipos(itens, _aco) -> list[dict]:
+    try:
+        return _aco.tipos_aco(itens or [])
+    except Exception:   # dado estranho no aço não pode derrubar o quadro
+        return []
 
 
 def _cabos(c, itens, comprimento, _aco) -> list[dict]:

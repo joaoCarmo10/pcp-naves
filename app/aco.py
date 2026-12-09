@@ -114,7 +114,7 @@ def cordoalhas(itens: list, comprimento_m: float | None) -> list[dict]:
         if not i.get("prot") or i.get("origem", "peca") != "peca":
             continue
         b = str(i.get("bitola") or "").strip()
-        x = out.setdefault(b, {"bitola": b, "produto": i.get("produto") or "", "n": 0, "exato": True, "falha": False})
+        x = out.setdefault(b, {"bitola": b, "produto": i.get("produto") or "", "tipo": i.get("tipo") or "", "n": 0, "exato": True, "falha": False})
         try:
             q = float(i["qtd"]) if i.get("qtd") else None
         except (TypeError, ValueError):
@@ -126,5 +126,26 @@ def cordoalhas(itens: list, comprimento_m: float | None) -> list[dict]:
         # projeto tem 3). Fica em branco até a leitura com a quantidade (aco.sql da atualização 19).
         x["exato"] = False
         x["falha"] = True
-    return [{"bitola": bitola_txt(x["bitola"]), "produto": x["produto"], "n": None if x["falha"] or not x["n"] else int(round(x["n"])),
+    return [{"bitola": bitola_txt(x["bitola"]), "produto": x["produto"], "tipo": x["tipo"], "n": None if x["falha"] or not x["n"] else int(round(x["n"])),
              "exato": x["exato"]} for x in out.values()]
+
+
+def tipos_aco(itens: list) -> list[dict]:
+    """Aço frouxo da peça por tipo (CA-50, CA-60...): bitolas e kg, como vem do Plannix."""
+    out: dict[str, dict] = {}
+    for i in itens or []:
+        if i.get("prot") or i.get("origem", "peca") != "peca":
+            continue
+        t = (i.get("tipo") or "").strip() or "sem tipo"
+        x = out.setdefault(t, {"tipo": t, "kg": 0.0, "bitolas": set()})
+        try:
+            x["kg"] += float(i.get("kg") or 0)
+        except (TypeError, ValueError):
+            pass
+        if i.get("bitola"):
+            x["bitolas"].add(str(i["bitola"]))
+    res = []
+    for x in sorted(out.values(), key=lambda x: x["tipo"]):
+        bs = sorted(x["bitolas"], key=lambda b: float(b.replace(",", ".")) if b.replace(",", ".").replace(".", "", 1).isdigit() else 999)
+        res.append({"tipo": x["tipo"], "kg": round(x["kg"], 1), "bitolas": [bitola_txt(b) for b in bs]})
+    return res

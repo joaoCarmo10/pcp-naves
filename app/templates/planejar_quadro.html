@@ -161,7 +161,8 @@ const FALT = {{ falt|tojson }};
   const comps = g => !(g.cx && g.cx.length) ? "" : `<div class="cp-cx">${g.cx.map(([f, q]) => f === "Consolo"
       ? `<span class="cons" title="${esc(g.cons.map(c => fmtq(c[1]) + "× " + c[0] + (c[2] ? " · " + c[2] : "")).join("\n"))}">${fmtq(q)} consolo${q > 1 ? "s" : ""}</span>`
       : `<span>${fmtq(q)} ${esc(f.toLowerCase())}</span>`).join("")}</div>`;
-  const cabos = g => !(g.cabos && g.cabos.length) ? "" : `<div class="cp-cabos" title="Cordoalhas (${esc(g.cabos[0].fonte)})${g.cabos.map(x => x.produto ? " · " + esc(x.produto) : "").join("")}">${g.cabos.map(x => x.n ? `<b>${x.n}</b> cabo${x.n > 1 ? "s" : ""} ${esc(x.bitola)}` : `cordoalha ${esc(x.bitola)} · qtd chega na próxima leitura do Plannix`).join(" + ")}</div>`;
+  const cabos = g => !(g.cabos && g.cabos.length) ? "" : `<div class="cp-cabos" title="Cordoalhas (${esc(g.cabos[0].fonte)})${g.cabos.map(x => x.produto ? " · " + esc(x.produto) : "").join("")}">${g.cabos.map(x => (x.n ? `<b>${x.n}</b> cabo${x.n > 1 ? "s" : ""} ${esc(x.bitola)}` : `cordoalha ${esc(x.bitola)} · qtd chega na próxima leitura do Plannix`) + (x.tipo ? ` · ${esc(x.tipo)}` : "")).join(" + ")}</div>`;
+  const acos = g => !(g.acos && g.acos.length) ? "" : `<div class="cp-acos" title="Aço frouxo da peça por tipo (Plannix)">${g.acos.map(x => `<b>${esc(x.tipo)}</b> ${x.bitolas.map(esc).join(" ")} <span>${String(x.kg).replace(".", ",")} kg</span>`).join(" · ")}</div>`;
   const mini = g => g.mini && fm.checked ? `<button type="button" class="cp-mini" data-mini="${g.mini}" aria-label="Ampliar o desenho de ${esc(g.peca)}"><img loading="lazy" draggable="false" src="/miniatura/${g.mini}.webp?t=p&v=${g.mv}" alt="Desenho de ${esc(g.peca)}" onerror="this.parentNode.remove()"></button>` : "";
   function aoEnquadrar(g, esc, mv) { FALT.forEach(x => { if (x === g || (esc !== 'peca' && x.oid === g.oid && x.produto === g.produto)) x.mv = mv; }); desenha(); }
   lista.addEventListener("click", e => { const b = e.target.closest(".cp-mini"); if (!b) return; e.preventDefault(); abrirDesenho(FALT[+b.closest(".pq-item").dataset.i], aoEnquadrar); });
@@ -177,7 +178,7 @@ const FALT = {{ falt|tojson }};
       <div class="pq-item${g.ad && g.ad.bloqueado ? " bloq" : ""}" draggable="true" data-i="${i}">
         <div><b>${esc(g.peca)}</b> <span class="meta">${esc(g.produto)} · ${esc(g.secao)}${g.comp ? " · " + num(g.comp, 2) + " m" : ""}</span></div>
         <div class="meta">${esc(g.obra)}${g.armadas ? ` · <span class="tag-ok">${g.armadas} armada(s)</span>` : ""}${g.atrasadas ? ` · <b style="color:#d84315" title="Programadas em dia que já passou e não feitas: voltaram para a lista">${g.atrasadas} atrasada(s)</b>` : ""}${g.atrasadas && g.atras_desde ? `<span style="display:block;color:#d84315">desde ${ddmm(g.atras_desde)} (${diasAtr(g.atras_desde)} dias) · ${esc(g.atras_forma)}</span>` : ""}${g.ad && g.ad.bloqueado ? ' · <b style="color:#a4161a">desenho bloqueado</b>' : ""}${g.e2 ? " · 2ª etapa" : ""}</div>
-        ${cabos(g)}${comps(g)}${mini(g)}
+        ${cabos(g)}${acos(g)}${comps(g)}${mini(g)}
         <label class="pq-qtd">qtd <input type="number" min="1" max="${g.codigos.length}" value="1" aria-label="Quantas unidades de ${esc(g.peca)}"> de ${g.codigos.length}</label>
       </div>`).join("") + (gs.length > 400 ? `<p class="meta">Mostrando 400 de ${gs.length}. Use os filtros.</p>` : "");
   }
@@ -377,5 +378,7 @@ const FALT = {{ falt|tojson }};
   .pq-atr.tem{border-color:#d84315;color:#d84315;font-weight:600}
   .pq-atr.on{background:#d84315;color:#fff;border-color:#d84315}
   .cp-cabos{display:inline-block;margin:3px 0 0;font-size:12px;padding:1px 8px;border-radius:10px;background:#e8eef7;color:#1f3a5f}
+  .cp-acos{margin:3px 0 0;font-size:11px;color:var(--suave)}
+  .cp-acos b{color:var(--texto);font-weight:600}
 </style>
 {% endblock %}
