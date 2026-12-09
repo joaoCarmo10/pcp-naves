@@ -3274,7 +3274,7 @@ def rascunho_tela(request: Request, rid: int, de: str = "", ate: str = "", msg: 
         return RedirectResponse(f"/planejar?rev={rid}", status_code=303)
     p0, p1 = rc.periodo(r)
     hoje = pl.hoje_bahia()
-    d0 = _data(de) or max(p0, hoje + timedelta(days=1))
+    d0 = _data(de) or max(p0, hoje)
     d1 = _data(ate) or max(p1, d0)
     cmp = rc.comparar(db, r, d0, d1)
     dias = pl.dias_periodo(d0, d1)

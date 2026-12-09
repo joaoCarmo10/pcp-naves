@@ -158,8 +158,8 @@ def aprovar(db: Session, r: RevisaoProg, de: date, ate: date, quem: str) -> Revi
     if not r.rascunho or r.nome == NOME_VIRTUAL:
         raise ValueError("Só um rascunho pode ser aprovado.")
     hoje = pl.hoje_bahia()
-    if de <= hoje:
-        raise ValueError(f"O período aprovado começa depois de hoje ({hoje:%d/%m}): o dia em andamento não muda.")
+    if de < hoje:
+        raise ValueError(f"O período aprovado começa hoje ({hoje:%d/%m}) ou depois: dia que já passou não muda.")
     if ate < de or (ate - de).days > 60:
         raise ValueError("Período inválido (até 60 dias).")
     of = oficial(db)

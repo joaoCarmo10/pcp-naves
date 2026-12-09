@@ -48,9 +48,10 @@
   <header><h2>Aprovar o período</h2><span class="meta">o oficial passa a ser o anterior fora do período + este rascunho dentro dele; peça puxada para dentro do período sai de onde estava depois</span></header>
   <div class="corpo">
     <form method="get" class="rc-ap" style="margin-bottom:8px">
-      <label>De<input type="date" name="de" value="{{ de.isoformat() }}" min="{{ (hoje + timedelta(days=1)).isoformat() }}"></label>
+      <label>De<input type="date" name="de" value="{{ de.isoformat() }}" min="{{ hoje.isoformat() }}"></label>
       <label>Até<input type="date" name="ate" value="{{ ate.isoformat() }}"></label>
       <button type="submit" class="sec">Atualizar a comparação</button>
+      {% if de == hoje %}<span class="meta" style="color:#7a4e00">Inclui hoje: o plano do dia muda agora; o RDF de hoje continua medindo contra o programa que valia às 06h.</span>{% endif %}
       <span class="meta">período do rascunho: {{ p0.strftime('%d/%m') }} a {{ p1.strftime('%d/%m') }}</span>
     </form>
     {% if pode %}<form method="post" action="/planejar/rascunhos/{{ r.id }}/aprovar" class="rc-ap"

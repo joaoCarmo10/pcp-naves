@@ -2333,7 +2333,7 @@ def test_rascunhos_feriado_e_aprovacao(cliente, monkeypatch):
     hr = cliente.get(f"/planejar/rascunhos/{rid}").text
     assert "Aprovar o período" in hr and "Entram" in hr
     # aprovar: não aprova dia que já começou; aprova a semana seguinte
-    assert "começa depois de hoje" in cliente.post(f"/planejar/rascunhos/{rid}/aprovar", data={"de": "2026-12-03", "ate": "2026-12-12"}).text
+    assert "dia que já passou não muda" in cliente.post(f"/planejar/rascunhos/{rid}/aprovar", data={"de": "2026-12-02", "ate": "2026-12-12"}).text
     r = cliente.post(f"/planejar/rascunhos/{rid}/aprovar", data={"de": "2026-12-07", "ate": "2026-12-12"}, follow_redirects=False)
     assert r.status_code == 303 and "Aprovado" in r.headers["location"] or "msg=" in r.headers["location"]
     db = SessionLocal()
