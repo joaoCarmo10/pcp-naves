@@ -2427,7 +2427,7 @@ def test_estoque_materiais_plannix(cliente):
     assert "Previsto pelo planejamento" in cliente.get("/estoque").text
     r = cliente.post("/estoque/contagem", data={"data": "2026-11-14", "un": "t", "nome_0": "CA-50 Ø10,0", "kg_0": "70,5",
                                                 "nome_1": "CA-60 Ø5,0", "kg_1": ""}, follow_redirects=True)
-    assert "Contagem de 14/11/2026 salva: 1 materiais" in r.text
+    assert "Referência de 14/11/2026 salva: 1 materiais" in r.text
     db = SessionLocal()
     res = estoque_aco.resumo(db)
     db.close()
