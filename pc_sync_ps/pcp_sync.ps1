@@ -575,6 +575,11 @@ function Rodada-Etapas($cfg, $e, [bool]$testar = $false) {
     if ($x) { Log ("Bips das etapas (RDF): enviado, {0} bips em {1} peças, {2} equipes." -f $x.bips, $x.pecas, $x.equipes) }
 }
 
+function Rodada-Estoque($cfg, $e, [bool]$testar = $false) {
+    $x = Rodada-Consulta $cfg $e $testar "estoque.sql" "estoque_colunas.sql" "/api/estoque" "estoque" "Estoque de aço"
+    if ($x) { Log ("Estoque de aço: enviado, {0} linhas." -f $x.linhas) }
+}
+
 function Soma-Norm([string]$a, [string]$b) {
     $ci = [Globalization.CultureInfo]::InvariantCulture
     return Norm (([decimal]::Parse($a, $ci) + [decimal]::Parse($b, $ci)).ToString($ci))
@@ -753,7 +758,7 @@ function Rodar($cfg, [bool]$forcar) {
     [IO.File]::WriteAllText($TRAVA, [string]$PID)
     $e = Ler-Estado; $erro = 0
     try {
-        foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Complementos", ${function:Rodada-Complementos}), @("Pranchas", ${function:Rodada-Pranchas}), @("Aco", ${function:Rodada-Aco}), @("Montagem", ${function:Rodada-Montagem}), @("Qualidade", ${function:Rodada-Qualidade}), @("Etapas", ${function:Rodada-Etapas}), @("Email", ${function:Rodada-Email}))) {
+        foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Complementos", ${function:Rodada-Complementos}), @("Pranchas", ${function:Rodada-Pranchas}), @("Aco", ${function:Rodada-Aco}), @("Montagem", ${function:Rodada-Montagem}), @("Qualidade", ${function:Rodada-Qualidade}), @("Etapas", ${function:Rodada-Etapas}), @("Estoque", ${function:Rodada-Estoque}), @("Email", ${function:Rodada-Email}))) {
             try { & $p[1] $cfg $e $false } catch { Log ($p[0] + ": ERRO " + $_.Exception.Message); $erro = 1 }
         }
         Gravar-Estado $e
@@ -771,7 +776,7 @@ try {
         "testar" {
             Log ("App: " + (V $cfg "app" "url"))
             try { $s = App $cfg "/api/autodoc/obras"; Log ("App OK. Obras ativas: " + (@($s.siglas) -join ", ")) } catch { Log ("App: ERRO " + $_.Exception.Message); exit 1 }
-            foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Complementos", ${function:Rodada-Complementos}), @("Pranchas", ${function:Rodada-Pranchas}), @("Aco", ${function:Rodada-Aco}), @("Montagem", ${function:Rodada-Montagem}), @("Qualidade", ${function:Rodada-Qualidade}), @("Etapas", ${function:Rodada-Etapas}), @("Email", ${function:Rodada-Email}))) {
+            foreach ($p in @(@("Autodoc", ${function:Rodada-Autodoc}), @("Plannix", ${function:Rodada-Plannix}), @("Complementos", ${function:Rodada-Complementos}), @("Pranchas", ${function:Rodada-Pranchas}), @("Aco", ${function:Rodada-Aco}), @("Montagem", ${function:Rodada-Montagem}), @("Qualidade", ${function:Rodada-Qualidade}), @("Etapas", ${function:Rodada-Etapas}), @("Estoque", ${function:Rodada-Estoque}), @("Email", ${function:Rodada-Email}))) {
                 try { & $p[1] $cfg @{} $true } catch { Log ($p[0] + ": ERRO " + $_.Exception.Message) }
             }
         }

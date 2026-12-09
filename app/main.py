@@ -135,7 +135,7 @@ async def contato_do_pc(request: Request, call_next):
     """Toda chamada aceita do PC da fábrica (Plannix, Autodoc, pranchas) conta como contato, mesmo quando os dados não
     mudaram. Guarda também a hora do relógio do notebook (cabeçalho X-PC-Hora), quando o script manda."""
     resp = await call_next(request)
-    if request.url.path.startswith(("/api/plannix", "/api/autodoc", "/api/complementos", "/api/email", "/api/aco", "/api/montagem", "/api/qualidade", "/api/etapas")) and resp.status_code < 400:
+    if request.url.path.startswith(("/api/plannix", "/api/autodoc", "/api/complementos", "/api/email", "/api/aco", "/api/montagem", "/api/qualidade", "/api/etapas", "/api/estoque")) and resp.status_code < 400:
         try:
             with SessionLocal() as db:
                 _cfg_grava(db, "pc_contato", datetime.now(plannix.BAHIA).replace(tzinfo=None).isoformat(timespec="seconds"))
@@ -157,7 +157,7 @@ async def exige_login(request: Request, call_next):
     request.state.usuario = None
     request.state.niveis = {m: 2 for m in acesso.MODULOS}
     request.state.nivel_pagina = 2
-    if not SENHA or caminho.startswith(("/static", "/login", "/saude", "/armador/", "/api/plannix", "/api/autodoc", "/api/complementos", "/api/email", "/api/aco", "/api/montagem", "/api/qualidade", "/api/etapas")):
+    if not SENHA or caminho.startswith(("/static", "/login", "/saude", "/armador/", "/api/plannix", "/api/autodoc", "/api/complementos", "/api/email", "/api/aco", "/api/montagem", "/api/qualidade", "/api/etapas", "/api/estoque")):
         return await call_next(request)
     quer_json = "application/json" in request.headers.get("content-type", "") or request.headers.get("accept", "").startswith("application/json")
     with SessionLocal() as db:
@@ -1539,6 +1539,40 @@ async def etapas_automatica(request: Request, db: Session = Depends(get_db)):
     _cfg_grava(db, "etapas_erro", "")
     db.commit()
     return {"ok": True, "bips": r["bips"], "pecas": r["pecas"], "equipes": r["equipes"]}
+
+
+@app.post("/api/estoque")
+async def estoque_automatica(request: Request, db: Session = Depends(get_db)):
+    """Estoque de aço do Plannix (entradas, movimentos, saldos e consumo), lido pelo notebook (estoque.sql)."""
+    import gzip
+    from . import estoque_aco
+    if not _token_pc_ok(request, db):
+        return JSONResponse({"ok": False, "erro": "Token inválido. Gere um novo em Importar dados."}, status_code=401)
+    conteudo = await request.body()
+    if request.headers.get("content-encoding", "") == "gzip":
+        conteudo = gzip.decompress(conteudo)
+    try:
+        r = estoque_aco.importar(db, conteudo)
+    except Exception as e:
+        db.rollback()
+        return JSONResponse({"ok": False, "erro": str(e)[:300]}, status_code=400 if isinstance(e, ValueError) else 500)
+    _cfg_grava(db, "estoque_banco", json.dumps({"quando": datetime.now(plannix.BAHIA).strftime("%d/%m/%Y %H:%M"), **r}, ensure_ascii=False))
+    _cfg_grava(db, "estoque_erro", "")
+    db.commit()
+    return {"ok": True, **r}
+
+
+@app.post("/api/estoque/erro")
+async def estoque_erro(request: Request, db: Session = Depends(get_db)):
+    return await _erro_consulta(request, db, "estoque_erro")
+
+
+@app.get("/estoque", response_class=HTMLResponse)
+def estoque_ver(request: Request, db: Session = Depends(get_db)):
+    """Estoque de aço (CA-50, CA-60...) pelo Plannix: entradas cadastradas menos saídas."""
+    from . import estoque_aco
+    return tpl.TemplateResponse(request, "estoque.html", {"r": estoque_aco.resumo(db), "info": estoque_aco.info(db),
+                                                           "erro": json.loads(_cfg(db, "estoque_erro") or "null")})
 
 
 @app.post("/api/etapas/erro")

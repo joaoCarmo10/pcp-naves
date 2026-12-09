@@ -25,6 +25,7 @@ MODULOS = {
     "planejar": ("Planejar", ("/planejar",)),
     "armacao": ("Armação", ("/armacao",)),
     "acessorios": ("Acessórios (estoque e baixas)", ("/acessorios",)),
+    "estoque": ("Estoque de aço (Plannix)", ("/estoque",)),
     "formas": ("Fôrmas e naves", ("/formas",)),
     "quadro": ("Quadro de atividades e notas", ("/quadro",)),
     "importar": ("Importar dados", ("/importar",)),

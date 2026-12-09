@@ -2344,3 +2344,49 @@ def test_rascunhos_feriado_e_aprovacao(cliente, monkeypatch):
     assert ("1002", date(2026, 12, 7)) not in datas and ("1002", vr[0].data) in datas      # período vem do rascunho
     assert db.get(RevisaoProg, of_id) is not None                                          # versão anterior guardada
     assert "Aprovações" in cliente.get("/planejar/rascunhos").text
+
+
+def test_estoque_aco_plannix(cliente):
+    """Estoque de aço do Plannix: entradas (certificados), movimentos, saldo e consumo das peças, por aço."""
+    import gzip, hashlib
+    from app.db import SessionLocal
+    from app.models import Config
+    db = SessionLocal()
+    db.add(Config(chave="sync_token", valor=hashlib.sha256(b"tk").hexdigest()))
+    db.commit(); db.close()
+    cols = ["Fonte", "Chave", "Data", "Mov", "Tipo material", "Cod material", "Qtde", "V1", "V2", "V3", "N", "Unidade", "Nota", "Certificado",
+            "Obs", "Obra", "QD tipo", "QD tipo aço", "QD bitola", "QD produto", "Aço tipo", "Aço bitola", "Aço produto", "Aço protendido",
+            "Conv tipo", "Conv bitola", "Conv produto"]
+
+    def L(**k):
+        return "\t".join(str(k.get(c.replace(" ", "_").replace("ç", "c"), "")) for c in cols)
+    linhas = ["\t".join(cols),
+              L(Fonte="CERT", Chave=1, Data="2026-11-02 08:00", Mov="A", Tipo_material="A", Cod_material=7, Qtde=5000, Nota="NF 10", Certificado="C1",
+                QD_tipo_aco="CA50", QD_bitola="10.0", Unidade="PFE"),
+              L(Fonte="CERT", Chave=2, Data="2026-11-20 08:00", Mov="A", Tipo_material="A", Cod_material=8, Qtde=2000, Nota="NF 11", Certificado="C2",
+                QD_tipo_aco="CA-60", QD_bitola="5.0"),
+              L(Fonte="MOV", Chave=1, Data="2026-11-02 08:00", Mov="E", Tipo_material="A", Cod_material=7, Qtde=5000, Certificado="C1",
+                QD_tipo_aco="CA50", QD_bitola="10.0", Aco_tipo="CA-50", Aco_bitola="16.0"),
+              L(Fonte="MOV", Chave=2, Data="2026-11-25 08:00", Mov="S", Tipo_material="A", Cod_material=7, Qtde=1200,
+                QD_tipo_aco="CA50", QD_bitola="10.0", Aco_tipo="CA-50", Aco_bitola="16.0"),
+              L(Fonte="SALDO", Chave=1, Data="2026-11-30 00:00", Tipo_material="A", Cod_material=7, Qtde=3800, QD_tipo_aco="CA50", QD_bitola="10.0"),
+              L(Fonte="CONSUMO", Chave="2026-10", Data="2026-10-01 00:00", Cod_material=99, V1=999, Aco_tipo="CA-50", Aco_bitola="10.0"),
+              L(Fonte="CONSUMO", Chave="2026-11", Data="2026-11-01 00:00", Cod_material=99, V1=1100, V2=2000, V3=1150, Aco_tipo="CA-50", Aco_bitola="10.0"),
+              L(Fonte="CONSUMO", Chave="2026-11", Data="2026-11-01 00:00", Cod_material=98, V1=300, Aco_tipo="CP-190", Aco_bitola="12.7")]
+    r = cliente.post("/api/estoque", content=gzip.compress(("\n".join(linhas) + "\n").encode("latin-1")),
+                     headers={"Authorization": "Bearer tk", "Content-Encoding": "gzip"}).json()
+    assert r["ok"] and r["linhas"] == 8 and r["por_fonte"]["CERT"] == 2
+    from app import estoque_aco
+    db = SessionLocal()
+    res = estoque_aco.resumo(db)
+    db.close()
+    assert res["diag"]["via"] == "QD"
+    it = {x["aco"]: x for x in res["itens"]}
+    assert list(it) == ["CA-50 Ø10,0", "CA-60 Ø5,0"]          # cordoalha sem entrada fica de fora
+    a = it["CA-50 Ø10,0"]
+    assert a["ent"] == 5000 and a["mov_ent"] == 5000 and a["mov_sai"] == 1200 and a["saldo"] == 3800
+    assert a["cons"][0] == 1100                                # outubro é antes da 1a entrada
+    assert res["tipos"]["CA-50"]["mov_ent"] - res["tipos"]["CA-50"]["mov_sai"] == 3800
+    h = cliente.get("/estoque").text
+    assert "CA-50 Ø10,0" in h and "3.800" in h and "NF 10" in h
+    assert cliente.post("/api/estoque", content=b"x", headers={"Authorization": "Bearer errado"}).status_code == 401

@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block titulo %}Estoque de aço | PCP Naves{% endblock %}
+{% macro n(v, c=0) %}{% if v is none %}–{% else %}{{ ("{:,.%df}" % c).format(v).replace(",", "X").replace(".", ",").replace("X", ".") }}{% endif %}{% endmacro %}
+{% block corpo %}
+<style>
+  .es-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;max-width:1180px;margin:10px 0 16px}
+  .es-card{border:1px solid var(--borda,#ddd);border-radius:8px;padding:10px 12px;background:var(--fundo2,#fff)}
+  .es-card h3{margin:0 0 6px;font-size:15px}
+  .es-card .big{font-size:24px;font-weight:600}
+  .es-card .meta{font-size:12px}
+  table.es{border-collapse:collapse;font-size:13px;max-width:1180px;width:100%}
+  table.es th,table.es td{padding:5px 8px;border-bottom:1px solid var(--borda,#e5e5e5);text-align:right;white-space:nowrap}
+  table.es th:first-child,table.es td:first-child{text-align:left}
+  table.es th{font-weight:600;font-size:12px;color:var(--suave,#666)}
+  table.es tr.grp td{background:var(--fundo3,#f5f5f5);font-weight:600}
+  .es-neg{color:#c62828}
+  details.es-d{max-width:1180px;margin-top:12px}
+  details.es-d pre{white-space:pre-wrap;font-size:11px}
+</style>
+<h1>Estoque de aço</h1>
+{% if info %}<p class="meta" style="margin-top:0">Lido do Plannix em {{ info.quando }} ({{ info.linhas }} linhas: {% for k, v in info.por_fonte.items() %}{{ k }} {{ v }}{{ ", " if not loop.last }}{% endfor %}).</p>{% endif %}
+{% if erro and erro.erro %}<details class="es-d" open><summary style="color:#c62828">Última leitura do estoque falhou em {{ erro.quando }}: {{ erro.erro }}</summary><pre>{{ erro.colunas }}</pre></details>{% endif %}
+{% if not r %}
+  <p>Ainda não chegou nada do Plannix. O notebook da sala precisa da atualização com o <code>estoque.sql</code> (PCP_Sync_atualizacao20.zip); depois de instalada, rode o <b>rodar_agora.bat</b>.</p>
+{% else %}
+  {% set d = r.diag %}
+  <p class="meta" style="max-width:1180px"><b>Como ler:</b> "Entradas" é o que foi cadastrado no Plannix (certificados de recebimento, com nota). "Saídas (mov.)" são as baixas lançadas no módulo de estoque. "Consumo das peças" é o aço das peças que passaram no corte e dobra desde a 1ª entrada daquele aço, pelo cadastro de armação.
+  Quantidades na unidade do Plannix. Período dos lançamentos: {{ d.periodo[0] if d.periodo else "–" }} a {{ d.periodo[1] if d.periodo else "–" }}.</p>
+  <div class="es-cards">
+  {% for t, x in r.tipos.items() if t.startswith("CA") %}
+    <div class="es-card"><h3>{{ t }}</h3>
+      <div class="big">{{ n(x.mov_ent - x.mov_sai if (x.mov_ent or x.mov_sai) else x.ent - x.cons[0]) }}</div>
+      <div class="meta">{% if x.mov_ent or x.mov_sai %}entradas − saídas lançadas ({{ n(x.mov_ent) }} − {{ n(x.mov_sai) }}){% else %}entradas − consumo das peças ({{ n(x.ent) }} − {{ n(x.cons[0]) }}){% endif %}</div>
+      {% if x.tem_saldo %}<div class="meta">saldo gravado no Plannix: <b>{{ n(x.saldo) }}</b></div>{% endif %}
+      <div class="meta">entradas cadastradas: {{ n(x.ent) }} · consumo das peças: {{ n(x.cons[0]) }}</div>
+    </div>
+  {% endfor %}
+  </div>
+  <table class="es">
+    <thead><tr><th>Aço</th><th>Entradas (cert.)</th><th>Última entrada</th><th>Entradas (mov.)</th><th>Saídas (mov.)</th><th>Entr. − saídas</th>
+      <th>Saldo Plannix</th><th>Consumo das peças</th><th>Entr. − consumo</th><th>Consumo mês ant.+atual</th><th>Mín / máx</th></tr></thead>
+    <tbody>
+    {% for x in r.itens %}
+      {% if loop.first or x.tipo != r.itens[loop.index0 - 1].tipo %}<tr class="grp"><td colspan="11">{{ x.tipo }}</td></tr>{% endif %}
+      {% set es = x.mov_ent - x.mov_sai %}{% set ec = x.ent - x.cons[0] %}
+      <tr>
+        <td title="{{ x.un|join(', ') }}">{{ x.aco }}</td>
+        <td>{{ n(x.ent) }} <span class="meta">({{ x.n_ent }})</span></td>
+        <td>{{ x.ult_ent or "–" }}</td>
+        <td>{{ n(x.mov_ent) }}</td>
+        <td>{{ n(x.mov_sai) }}</td>
+        <td class="{{ 'es-neg' if es < 0 }}"><b>{{ n(es) if (x.mov_ent or x.mov_sai) else "–" }}</b></td>
+        <td>{% if x.saldo is not none %}{{ n(x.saldo) }} <span class="meta">{{ x.saldo_data }}</span>{% else %}–{% endif %}</td>
+        <td title="peso: {{ n(x.cons[0]) }} · peso×qtd: {{ n(x.cons[1]) }} · distribuído: {{ n(x.cons[2]) }}">{{ n(x.cons[0]) }}</td>
+        <td class="{{ 'es-neg' if ec < 0 }}">{{ n(ec) if x.ent else "–" }}</td>
+        <td>{{ n(x.cons30[0]) }}</td>
+        <td>{% if x.min is not none %}{{ n(x.min) }} / {{ n(x.max) }}{% else %}–{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <details class="es-d"><summary>Entradas cadastradas (notas e certificados)</summary>
+    <table class="es" style="margin-top:6px"><thead><tr><th>Aço</th><th>Data</th><th>Qtde</th><th>Nota</th><th>Certificado</th><th>Status</th><th>Unidade</th></tr></thead><tbody>
+    {% for x in r.itens %}{% for e in x.notas %}<tr><td>{{ x.aco }}</td><td>{{ e.data }}</td><td>{{ n(e.qtde) }}</td><td>{{ e.nota }}</td><td>{{ e.cert }}</td><td>{{ e.status }}</td><td>{{ e.un }}</td></tr>{% endfor %}{% endfor %}
+    </tbody></table>
+  </details>
+  <details class="es-d"><summary>Diagnóstico da leitura</summary>
+    <pre>Linhas por fonte: {{ d.por_fonte }}
+Código de material dos movimentos lido como: {{ d.via }} (conferência com os certificados: {{ d.votos }})
+Códigos de movimento (TIPOMOVIMENTO): {{ d.mov_codigos }}
+Tipo de material: {{ d.tipo_material }}
+Unidades: {{ d.unidades }}
+Movimentos por aço: {% for x in r.itens if x.mov %}
+  {{ x.aco }}: {{ x.mov }}{% endfor %}
+Consumo das peças por mês (peso, peso×qtd, distribuído): {% for a, ms in r.cons_mes.items() %}
+  {{ a }}: {% for m, v in ms|dictsort %}{{ m }} {{ v[0]|round(0)|int }}; {% endfor %}{% endfor %}</pre>
+  </details>
+{% endif %}
+{% endblock %}
