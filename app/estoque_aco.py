@@ -108,6 +108,9 @@ def _sem_nome(r: dict) -> tuple[str, str]:
             f"material {r.get('Tipo material', '')} {r.get('Cod material', '')}".strip())
 
 
+AJUSTE = re.compile(r"ajuste|zerar|contagem|invent", re.I)
+
+
 def _sinal(mov: str) -> int:
     m = (mov or "").strip().upper()
     if m[:1] in ("E", "+") or m.startswith("ENT"):
@@ -185,7 +188,7 @@ def resumo(db: Session) -> dict | None:
             if dd and (i not in inicio or dd < inicio[i]):
                 inicio[i] = dd
         else:
-            saidas.append([i, dd[:7], "(saída lançada no estoque)", "(saída lançada)", "", r.get("Unidade") or "", round(abs(q), 3), 0])
+            saidas.append([i, dd, "(saída lançada no estoque)", "(saída lançada)", "", r.get("Unidade") or "", round(abs(q), 3), 0])
     saldo = {}
     for r in por["SALDO"]:
         i, d = idx(mat_mov(r)), _d(r.get("Data"))
@@ -204,7 +207,7 @@ def resumo(db: Session) -> dict | None:
             q = _f(r.get("Qtde"))
         if not q:
             continue
-        saidas.append([idx(m), (r.get("Chave") or "")[:7], r.get("Obra") or "(sem obra)", r.get("Seção") or "(sem seção)",
+        saidas.append([idx(m), (r.get("Chave") or "")[:10], r.get("Obra") or "(sem obra)", r.get("Seção") or "(sem seção)",
                        r.get("Grupo") or "", r.get("Unidade") or "", round(q, 3), int(_f(r.get("N")))])
     # material sem nenhuma entrada: as saídas contam a partir do início do controle da classe (aço ou concreto)
     classe = lambda i: "C" if lista[i][0] == "Concreto" else "A"
@@ -218,6 +221,15 @@ def resumo(db: Session) -> dict | None:
         if i not in inicio and classe(i) in ini_cl:
             sem_ent[i] = ini_cl[classe(i)]
     diag["inicio_classe"] = ini_cl
+    # inventário: o último ajuste de estoque de cada material vale como estoque contado naquele dia
+    ajuste: dict[int, list] = {}
+    for e in entradas:
+        if AJUSTE.search(e[6] or "") and e[1]:
+            a = ajuste.get(e[0])
+            if not a or e[1] > a[0]:
+                ajuste[e[0]] = [e[1], e[2]]
+            elif e[1] == a[0]:
+                a[1] += e[2]
     diag["insumo_sem_traco"] = sem_traco
     diag["tipo_material"] = {f: dict(Counter(r.get("Tipo material", "") or "(vazio)" for r in por[f])) for f in ("CERT", "MOV", "SALDO", "SAIDA")}
     diag["mov_codigos"] = dict(Counter(r.get("Mov", "") or "(vazio)" for r in por["MOV"]))
@@ -228,6 +240,6 @@ def resumo(db: Session) -> dict | None:
 
     ordem = sorted(range(len(lista)), key=lambda i: _ordem(*lista[i]))
     nomes = {r.get("Obra"): r.get("Nome obra") for r in por["SAIDA"] if r.get("Obra") and r.get("Nome obra")}
-    return {"mats": lista, "ordem": ordem, "entradas": entradas, "movs": movs, "saidas": saidas, "inicio": {**sem_ent, **inicio}, "sem_entrada": sorted(sem_ent),
+    return {"mats": lista, "ordem": ordem, "entradas": entradas, "movs": movs, "saidas": saidas, "inicio": {**sem_ent, **inicio}, "sem_entrada": sorted(sem_ent), "ajuste": ajuste,
             "saldo": {i: [d.strftime("%Y-%m-%d"), v] for i, (d, v) in saldo.items()}, "minmax": minmax,
             "obras": nomes, "diag": diag, "hoje": datetime.now().strftime("%Y-%m")}

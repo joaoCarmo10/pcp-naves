@@ -9,13 +9,14 @@
 --             concreto (C)  FBCONSUMOMATERIAL (insumos do traço de cada peça) no mês do consumo
 --           por material, obra, seção, grupo e unidade
 --   CHK     conferência do peso do aço: soma das posições x peso de aço da peça (PPECAS), por mês
--- Versão 2 (09/12).
+-- Versão 3 (09/12): saídas por dia nos últimos 12 meses (para partir do ajuste de estoque no dia certo), por mês antes.
 SET NOCOUNT ON;
 SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
 
 DECLARE @ini datetime = (SELECT MIN(d) FROM (SELECT MIN(DATAENTRADA) AS d FROM QDCERTIFICADOS UNION ALL SELECT MIN(DATA) FROM FBMOVIMENTOESTOQUE) x);
 SET @ini = DATEADD(month, -1, ISNULL(@ini, CONVERT(datetime, '20240101', 112)));
 SET @ini = DATEADD(day, 1 - DAY(@ini), CAST(CAST(@ini AS date) AS datetime));
+DECLARE @dia datetime = DATEADD(month, -12, CAST(CAST(GETDATE() AS date) AS datetime));
 
 WITH corte AS (     -- 1o corte e dobra de cada peça (a peça já cortada antes do início não entra)
     SELECT CODIGOCONTROLE, MIN(DATAHORA) AS D, MAX(CODUNIDADE) AS UNID FROM FBCORTEDOBRA GROUP BY CODIGOCONTROLE
@@ -32,11 +33,11 @@ aco AS (            -- aço teórico de cada peça cortada, por aço
     GROUP BY a.CODIGOCONTROLE, a.CODIGOACO, a.CODOBRA, a.CODPECA, c.D, c.UNID
 ),
 said AS (
-    SELECT 'A' AS TIPO, a.CODIGOACO AS CODMAT, CONVERT(varchar(7), a.D, 120) AS MES, a.CODOBRA, a.CODPECA, a.UNID, CAST(NULL AS int) AS TEMTRACO,
+    SELECT 'A' AS TIPO, a.CODIGOACO AS CODMAT, CASE WHEN a.D >= @dia THEN CONVERT(varchar(10), a.D, 120) ELSE CONVERT(varchar(7), a.D, 120) END AS MES, a.CODOBRA, a.CODPECA, a.UNID, CAST(NULL AS int) AS TEMTRACO,
            a.P AS Q, a.PD AS Q1, a.PQ AS Q2, a.CODIGOCONTROLE
     FROM aco a
     UNION ALL
-    SELECT 'C', m.CODMATERIAL, CONVERT(varchar(7), m.DATACONSUMO, 120), p.CODOBRA, p.CODPECA, m.CODUNIDADE, CASE WHEN m.CODTRACO IS NULL THEN 0 ELSE 1 END,
+    SELECT 'C', m.CODMATERIAL, CASE WHEN m.DATACONSUMO >= @dia THEN CONVERT(varchar(10), m.DATACONSUMO, 120) ELSE CONVERT(varchar(7), m.DATACONSUMO, 120) END, p.CODOBRA, p.CODPECA, m.CODUNIDADE, CASE WHEN m.CODTRACO IS NULL THEN 0 ELSE 1 END,
            ISNULL(m.QUANTIDADE, 0), ISNULL(m.QTDRATEIO, 0), ISNULL(m.VOLUME, 0), m.CODIGOCONTROLE
     FROM FBCONSUMOMATERIAL m
     LEFT JOIN peca p ON p.CODIGOCONTROLE = m.CODIGOCONTROLE
@@ -75,7 +76,7 @@ linhas AS (
            e.ESTOQUEMAXIMO, NULL, e.CODUNIDADE, NULL, NULL, NULL, NULL, NULL, e.CODMATERIAL, e.CODMATERIAL, e.CODMATERIAL
     FROM FBMATERIALESTOQUE e
     UNION ALL
-    SELECT 'SAIDA', s.MES, CONVERT(datetime, REPLACE(s.MES, '-', '') + '01', 112), CAST(s.TEMTRACO AS varchar(10)), s.TIPO, s.CODMAT, s.Q, s.Q1, s.Q2, s.N,
+    SELECT 'SAIDA', s.MES, CONVERT(datetime, REPLACE(LEFT(s.MES + '-01', 10), '-', ''), 112), CAST(s.TEMTRACO AS varchar(10)), s.TIPO, s.CODMAT, s.Q, s.Q1, s.Q2, s.N,
            s.UNID, NULL, NULL, NULL, s.CODOBRA, s.CODPRODUTO, NULL,
            CASE WHEN s.TIPO = 'A' OR s.TEMTRACO = 0 THEN s.CODMAT END, CASE WHEN s.TIPO = 'C' THEN s.CODMAT END
     FROM saidas s

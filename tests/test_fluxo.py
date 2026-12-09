@@ -2375,10 +2375,16 @@ def test_estoque_materiais_plannix(cliente):
                 Obra="BAY", Secao="L20", Aco_tipo="CA-50", Aco_bitola="10.0", Unidade="PFE"),
               L(Fonte="SAIDA", Chave="2026-11", Data="2026-11-01 00:00", Mov="1", Tipo_material="C", Cod_material=9, Qtde=8000, N=6,
                 Obra="SMF", Secao="V40X60", Insumo="cimento"),
+              L(Fonte="MOV", Chave=3, Data="2026-11-14 10:00", Mov="E", Tipo_material="A", Cod_material=7, Qtde=2000, Obs="AJUSTE PARA ESTOQUE",
+                Aco_tipo="CA-50", Aco_bitola="10.0"),
+              L(Fonte="MOV", Chave=4, Data="2026-11-14 10:00", Mov="E", Tipo_material="A", Cod_material=7, Qtde=500, Obs="AJUSTE PARA ESTOQUE - ROLO",
+                Aco_tipo="CA-50", Aco_bitola="10.0"),
+              L(Fonte="SAIDA", Chave="2026-11-14", Tipo_material="A", Cod_material=99, Qtde=30, N=1, Obra="SMF", Secao="V40X60", Aco_tipo="CA-50", Aco_bitola="10.0"),
+              L(Fonte="SAIDA", Chave="2026-11-20", Tipo_material="A", Cod_material=99, Qtde=200, N=2, Obra="SMF", Secao="V40X60", Aco_tipo="CA-50", Aco_bitola="10.0"),
               L(Fonte="CHK", Chave="2026-11", Qtde=1500, V1=3000, V2=1490, N=6)]
     r = cliente.post("/api/estoque", content=gzip.compress(("\n".join(linhas) + "\n").encode("latin-1")),
                      headers={"Authorization": "Bearer tk", "Content-Encoding": "gzip"}).json()
-    assert r["ok"] and r["linhas"] == 9 and r["por_fonte"]["SAIDA"] == 4
+    assert r["ok"] and r["linhas"] == 13 and r["por_fonte"]["SAIDA"] == 6
     from app import estoque_aco
     db = SessionLocal()
     res = estoque_aco.resumo(db)
@@ -2388,8 +2394,10 @@ def test_estoque_materiais_plannix(cliente):
     assert nomes == ["CA-50 Ø10,0", "Cimento"]
     i50 = nomes.index("CA-50 Ø10,0")
     i = res["ordem"][i50]
-    assert [e[2] for e in res["entradas"] if e[0] == i] == [5000] and res["inicio"][i] == "2026-11-02"
-    assert sum(s[6] for s in res["saidas"] if s[0] == i and s[1] >= "2026-11") == 1600      # 1500 da produção + 100 lançado
+    assert [e[2] for e in res["entradas"] if e[0] == i] == [5000, 2000, 500] and res["inicio"][i] == "2026-11-02"
+    assert sum(s[6] for s in res["saidas"] if s[0] == i and s[1] >= "2026-11") == 1830      # 1500 + 230 da produção + 100 lançado
+    assert res["ajuste"][i] == ["2026-11-14", 2500]          # inventário: os dois ajustes do dia somados
+    assert {s[1] for s in res["saidas"] if s[0] == i} >= {"2026-11-14", "2026-11-20", "2026-11-03"}
     assert {s[3] for s in res["saidas"]} == {"V40X60", "L20", "(saída lançada)"}
     ic = res["ordem"][nomes.index("Cimento")]
     assert ic not in res["inicio"]          # concreto sem nenhuma entrada lançada: sem início de controle and res["obras"]["SMF"] == "Shopping"
