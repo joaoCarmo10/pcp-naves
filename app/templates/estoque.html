@@ -1,79 +1,115 @@
 {% extends "base.html" %}
-{% block titulo %}Estoque de aço | PCP Naves{% endblock %}
-{% macro n(v, c=0) %}{% if v is none %}–{% else %}{{ ("{:,.%df}" % c).format(v).replace(",", "X").replace(".", ",").replace("X", ".") }}{% endif %}{% endmacro %}
+{% block titulo %}Estoque de materiais | PCP Naves{% endblock %}
 {% block corpo %}
 <style>
-  .es-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;max-width:1180px;margin:10px 0 16px}
-  .es-card{border:1px solid var(--borda,#ddd);border-radius:8px;padding:10px 12px;background:var(--fundo2,#fff)}
-  .es-card h3{margin:0 0 6px;font-size:15px}
-  .es-card .big{font-size:24px;font-weight:600}
-  .es-card .meta{font-size:12px}
+  .es-f{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;max-width:1180px;margin:8px 0 12px}
+  .es-f label{display:flex;flex-direction:column;font-size:12px;color:var(--suave,#666);gap:2px}
+  .es-f select,.es-f input{min-width:120px}
   table.es{border-collapse:collapse;font-size:13px;max-width:1180px;width:100%}
-  table.es th,table.es td{padding:5px 8px;border-bottom:1px solid var(--borda,#e5e5e5);text-align:right;white-space:nowrap}
+  table.es th,table.es td{padding:5px 10px;border-bottom:1px solid var(--borda,#e5e5e5);text-align:right;white-space:nowrap}
   table.es th:first-child,table.es td:first-child{text-align:left}
   table.es th{font-weight:600;font-size:12px;color:var(--suave,#666)}
-  table.es tr.grp td{background:var(--fundo3,#f5f5f5);font-weight:600}
+  table.es tr.grp td{background:var(--fundo3,#f3f3f3);font-weight:600}
+  table.es tr.tot td{font-weight:700;border-top:2px solid var(--borda,#ccc)}
   .es-neg{color:#c62828}
-  details.es-d{max-width:1180px;margin-top:12px}
+  .es-nota{font-size:12px;color:var(--suave,#666);max-width:1180px}
+  details.es-d{max-width:1180px;margin-top:14px}
   details.es-d pre{white-space:pre-wrap;font-size:11px}
 </style>
-<h1>Estoque de aço</h1>
-{% if info %}<p class="meta" style="margin-top:0">Lido do Plannix em {{ info.quando }} ({{ info.linhas }} linhas: {% for k, v in info.por_fonte.items() %}{{ k }} {{ v }}{{ ", " if not loop.last }}{% endfor %}).</p>{% endif %}
+<h1>Estoque de materiais</h1>
+{% if info %}<p class="es-nota" style="margin-top:0">Lido do Plannix em {{ info.quando }}.</p>{% endif %}
 {% if erro and erro.erro %}<details class="es-d" open><summary style="color:#c62828">Última leitura do estoque falhou em {{ erro.quando }}: {{ erro.erro }}</summary><pre>{{ erro.colunas }}</pre></details>{% endif %}
 {% if not r %}
-  <p>Ainda não chegou nada do Plannix. O notebook da sala precisa da atualização com o <code>estoque.sql</code> (PCP_Sync_atualizacao20.zip); depois de instalada, rode o <b>rodar_agora.bat</b>.</p>
+  <p>Ainda não chegou nada do Plannix. O notebook da sala precisa da atualização com o <code>estoque.sql</code>; depois de instalada, rode o <b>rodar_agora.bat</b>.</p>
 {% else %}
-  {% set d = r.diag %}
-  <p class="meta" style="max-width:1180px"><b>Como ler:</b> "Entradas" é o que foi cadastrado no Plannix (certificados de recebimento, com nota). "Saídas (mov.)" são as baixas lançadas no módulo de estoque. "Consumo das peças" é o aço das peças que passaram no corte e dobra desde a 1ª entrada daquele aço, pelo cadastro de armação.
-  Quantidades na unidade do Plannix. Período dos lançamentos: {{ d.periodo[0] if d.periodo else "–" }} a {{ d.periodo[1] if d.periodo else "–" }}.</p>
-  <div class="es-cards">
-  {% for t, x in r.tipos.items() if t.startswith("CA") %}
-    <div class="es-card"><h3>{{ t }}</h3>
-      <div class="big">{{ n(x.mov_ent - x.mov_sai if (x.mov_ent or x.mov_sai) else x.ent - x.cons[0]) }}</div>
-      <div class="meta">{% if x.mov_ent or x.mov_sai %}entradas − saídas lançadas ({{ n(x.mov_ent) }} − {{ n(x.mov_sai) }}){% else %}entradas − consumo das peças ({{ n(x.ent) }} − {{ n(x.cons[0]) }}){% endif %}</div>
-      {% if x.tem_saldo %}<div class="meta">saldo gravado no Plannix: <b>{{ n(x.saldo) }}</b></div>{% endif %}
-      <div class="meta">entradas cadastradas: {{ n(x.ent) }} · consumo das peças: {{ n(x.cons[0]) }}</div>
-    </div>
-  {% endfor %}
-  </div>
-  <table class="es">
-    <thead><tr><th>Aço</th><th>Entradas (cert.)</th><th>Última entrada</th><th>Entradas (mov.)</th><th>Saídas (mov.)</th><th>Entr. − saídas</th>
-      <th>Saldo Plannix</th><th>Consumo das peças</th><th>Entr. − consumo</th><th>Consumo mês ant.+atual</th><th>Mín / máx</th></tr></thead>
-    <tbody>
-    {% for x in r.itens %}
-      {% if loop.first or x.tipo != r.itens[loop.index0 - 1].tipo %}<tr class="grp"><td colspan="11">{{ x.tipo }}</td></tr>{% endif %}
-      {% set es = x.mov_ent - x.mov_sai %}{% set ec = x.ent - x.cons[0] %}
-      <tr>
-        <td title="{{ x.un|join(', ') }}">{{ x.aco }}</td>
-        <td>{{ n(x.ent) }} <span class="meta">({{ x.n_ent }})</span></td>
-        <td>{{ x.ult_ent or "–" }}</td>
-        <td>{{ n(x.mov_ent) }}</td>
-        <td>{{ n(x.mov_sai) }}</td>
-        <td class="{{ 'es-neg' if es < 0 }}"><b>{{ n(es) if (x.mov_ent or x.mov_sai) else "–" }}</b></td>
-        <td>{% if x.saldo is not none %}{{ n(x.saldo) }} <span class="meta">{{ x.saldo_data }}</span>{% else %}–{% endif %}</td>
-        <td title="peso: {{ n(x.cons[0]) }} · peso×qtd: {{ n(x.cons[1]) }} · distribuído: {{ n(x.cons[2]) }}">{{ n(x.cons[0]) }}</td>
-        <td class="{{ 'es-neg' if ec < 0 }}">{{ n(ec) if x.ent else "–" }}</td>
-        <td>{{ n(x.cons30[0]) }}</td>
-        <td>{% if x.min is not none %}{{ n(x.min) }} / {{ n(x.max) }}{% else %}–{% endif %}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  <details class="es-d"><summary>Entradas cadastradas (notas e certificados)</summary>
-    <table class="es" style="margin-top:6px"><thead><tr><th>Aço</th><th>Data</th><th>Qtde</th><th>Nota</th><th>Certificado</th><th>Status</th><th>Unidade</th></tr></thead><tbody>
-    {% for x in r.itens %}{% for e in x.notas %}<tr><td>{{ x.aco }}</td><td>{{ e.data }}</td><td>{{ n(e.qtde) }}</td><td>{{ e.nota }}</td><td>{{ e.cert }}</td><td>{{ e.status }}</td><td>{{ e.un }}</td></tr>{% endfor %}{% endfor %}
-    </tbody></table>
-  </details>
-  <details class="es-d"><summary>Diagnóstico da leitura</summary>
-    <pre>Linhas por fonte: {{ d.por_fonte }}
-Código de material dos movimentos lido como: {{ d.via }} (conferência com os certificados: {{ d.votos }})
-Códigos de movimento (TIPOMOVIMENTO): {{ d.mov_codigos }}
-Tipo de material: {{ d.tipo_material }}
-Unidades: {{ d.unidades }}
-Movimentos por aço: {% for x in r.itens if x.mov %}
-  {{ x.aco }}: {{ x.mov }}{% endfor %}
-Consumo das peças por mês (peso, peso×qtd, distribuído): {% for a, ms in r.cons_mes.items() %}
-  {{ a }}: {% for m, v in ms|dictsort %}{{ m }} {{ v[0]|round(0)|int }}; {% endfor %}{% endfor %}</pre>
-  </details>
+<p class="es-nota"><b>Entradas</b>: o que foi cadastrado no Plannix (recebimento com certificado e nota). <b>Saídas</b>: consumo teórico da produção, peça a peça: aço pelo cadastro de armação no mês do 1º corte e dobra; insumos do concreto pelo traço no mês da concretagem. <b>Saldo</b> = entradas − saídas no período (não conta o que havia antes do 1º cadastro).</p>
+<div class="es-f">
+  <label>Tipo<select id="fTipo"><option value="">Todos</option></select></label>
+  <label>Material<select id="fMat"><option value="">Todos</option></select></label>
+  <label>Seção<select id="fSec"><option value="">Todas</option></select></label>
+  <label>Obra<select id="fObra"><option value="">Todas</option></select></label>
+  <label id="lUni">Unidade<select id="fUni"><option value="">Todas</option></select></label>
+  <label>De<input type="month" id="fDe"></label>
+  <label>Até<input type="month" id="fAte"></label>
+  <button type="button" class="sec" id="fLimpa">Limpar</button>
+</div>
+<p class="es-nota" id="avisoObra" hidden>Com obra ou seção filtrada, só as saídas valem: a entrada não é lançada por obra, então não há saldo.</p>
+<table class="es" id="tab"><thead><tr><th>Material</th><th>Entradas (somadas)</th><th>Saídas (somadas)</th><th>Saldo</th></tr></thead><tbody></tbody></table>
+<details class="es-d"><summary>Saídas por obra e seção (filtro atual)</summary>
+  <table class="es" id="tabOS" style="margin-top:6px"><thead><tr><th>Obra</th><th>Seção</th><th>Peças</th><th>Saídas</th></tr></thead><tbody></tbody></table>
+</details>
+<details class="es-d"><summary>Entradas cadastradas (notas e certificados, filtro atual)</summary>
+  <table class="es" id="tabE" style="margin-top:6px"><thead><tr><th>Material</th><th>Data</th><th>Qtde</th><th>Nota</th><th>Certificado</th><th>Status</th><th>Unidade</th></tr></thead><tbody></tbody></table>
+</details>
+<details class="es-d"><summary>Diagnóstico da leitura</summary><pre id="diag"></pre></details>
+<script>
+(() => {
+  const R = {{ r|tojson }};
+  const $ = id => document.getElementById(id);
+  const fmt = v => v == null ? "–" : v.toLocaleString("pt-BR", {maximumFractionDigits: Math.abs(v) < 100 ? 1 : 0});
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+  const M = R.mats, ORD = R.ordem;
+  const opc = (sel, vals, rot) => { for (const v of vals) { const o = document.createElement("option"); o.value = v; o.textContent = rot ? rot(v) : v; sel.appendChild(o); } };
+  const tipos = [...new Set(ORD.map(i => M[i][0]))];
+  opc($("fTipo"), tipos);
+  const usados = new Set([...R.saidas.map(s => s[0]), ...R.entradas.map(e => e[0])]);
+  const secs = [...new Set(R.saidas.map(s => s[3]))].sort((a, b) => a.localeCompare(b, "pt-BR", {numeric: true}));
+  opc($("fSec"), secs);
+  const obras = [...new Set(R.saidas.map(s => s[2]))].sort();
+  opc($("fObra"), obras, o => R.obras[o] ? `${o} · ${R.obras[o]}` : o);
+  const unis = [...new Set([...R.saidas.map(s => s[5]), ...R.entradas.map(e => e[5])].filter(Boolean))].sort();
+  opc($("fUni"), unis);
+  if (unis.length < 2) $("lUni").hidden = true;
+  const ini = (R.diag.primeira_entrada || "").slice(0, 7);
+  const st = (() => { try { return JSON.parse(localStorage.getItem("estoque_f") || "{}"); } catch (e) { return {}; } })();
+  const mats = () => { const t = $("fTipo").value, s = $("fMat"), v = s.value;
+    s.length = 1; opc(s, ORD.filter(i => usados.has(i) && (!t || M[i][0] === t)).map(String), i => M[i][1]); s.value = [...s.options].some(o => o.value === v) ? v : ""; };
+  $("fTipo").value = st.t || ""; mats(); $("fMat").value = st.m || ""; $("fSec").value = st.s || ""; $("fObra").value = st.o || "";
+  $("fUni").value = st.u || ""; $("fDe").value = st.de || ini; $("fAte").value = st.ate || "";
+  function render() {
+    const t = $("fTipo").value, m = $("fMat").value, sc = $("fSec").value, ob = $("fObra").value, u = $("fUni").value;
+    const de = $("fDe").value, ate = $("fAte").value;
+    try { localStorage.setItem("estoque_f", JSON.stringify({t, m, s: sc, o: ob, u, de, ate})); } catch (e) {}
+    const okMat = i => (!t || M[i][0] === t) && (!m || String(i) === m);
+    const okMes = mes => (!de || mes >= de) && (!ate || mes <= ate);
+    const semEnt = !!(sc || ob);
+    $("avisoObra").hidden = !semEnt;
+    const ent = {}, sai = {}, os = {};
+    const E = R.entradas.filter(e => okMat(e[0]) && okMes(e[1].slice(0, 7)) && (!u || e[5] === u));
+    if (!semEnt) for (const e of E) ent[e[0]] = (ent[e[0]] || 0) + e[2];
+    for (const s of R.saidas) {
+      if (!okMat(s[0]) || !okMes(s[1]) || (sc && s[3] !== sc) || (ob && s[2] !== ob) || (u && s[5] !== u)) continue;
+      sai[s[0]] = (sai[s[0]] || 0) + s[6];
+      const k = s[2] + "\t" + s[3]; const x = os[k] || (os[k] = [s[2], s[3], 0, 0]); x[2] += s[7]; x[3] += s[6];
+    }
+    const linhas = []; let grp = null, gt = null; const tot = {};
+    const fecha = () => { if (gt && gt.n > 1) linhas.push(`<tr class="grp"><td>Total ${esc(grp)}</td><td>${semEnt ? "–" : fmt(gt.e)}</td><td>${fmt(gt.s)}</td><td class="${gt.e - gt.s < 0 ? "es-neg" : ""}">${semEnt ? "–" : fmt(gt.e - gt.s)}</td></tr>`); };
+    for (const i of ORD) {
+      if (!(i in ent) && !(i in sai)) continue;
+      const tp = M[i][0];
+      if (tp !== grp) { fecha(); grp = tp; gt = {e: 0, s: 0, n: 0}; linhas.push(`<tr class="grp"><td colspan="4">${esc(tp)}</td></tr>`); }
+      const e = ent[i] || 0, s = sai[i] || 0; gt.e += e; gt.s += s; gt.n++;
+      linhas.push(`<tr><td>${esc(M[i][1])}</td><td>${semEnt ? "–" : fmt(e)}</td><td>${fmt(s)}</td><td class="${e - s < 0 && !semEnt ? "es-neg" : ""}"><b>${semEnt ? "–" : fmt(e - s)}</b></td></tr>`);
+    }
+    fecha();
+    $("tab").tBodies[0].innerHTML = linhas.join("") || `<tr><td colspan="4">Nada com esses filtros.</td></tr>`;
+    $("tabOS").tBodies[0].innerHTML = Object.values(os).sort((a, b) => b[3] - a[3]).slice(0, 300)
+      .map(x => `<tr><td>${esc(x[0])}</td><td>${esc(x[1])}</td><td>${fmt(x[2])}</td><td>${fmt(x[3])}</td></tr>`).join("");
+    $("tabE").tBodies[0].innerHTML = E.sort((a, b) => b[1].localeCompare(a[1]))
+      .map(e => `<tr><td>${esc(M[e[0]][1])}</td><td>${esc(e[1].split("-").reverse().join("/"))}</td><td>${fmt(e[2])}</td><td>${esc(e[3])}</td><td>${esc(e[4])}</td><td>${esc(e[6])}</td><td>${esc(e[5])}</td></tr>`).join("");
+  }
+  $("fTipo").addEventListener("change", () => { mats(); render(); });
+  for (const id of ["fMat", "fSec", "fObra", "fUni", "fDe", "fAte"]) $(id).addEventListener("change", render);
+  $("fLimpa").addEventListener("click", () => { for (const id of ["fTipo", "fSec", "fObra", "fUni", "fAte"]) $(id).value = ""; $("fDe").value = ini; mats(); render(); });
+  const d = R.diag;
+  $("diag").textContent = [`Linhas por fonte: ${JSON.stringify(d.por_fonte)}`, `1ª entrada cadastrada: ${d.primeira_entrada || "–"}`,
+    `Peso do aço das saídas: ${JSON.stringify(d.peso_aco)}`, `Código dos movimentos lido como: ${d.via} ${JSON.stringify(d.votos)}`,
+    `Códigos de movimento: ${JSON.stringify(d.mov_codigos)}`, `Tipo de material: ${JSON.stringify(d.tipo_material)}`,
+    `Insumos sem traço nas saídas: ${d.insumo_sem_traco}`,
+    `Movimentos lançados no Plannix: ${R.movs.length}`, `Saldos gravados no Plannix: ${Object.keys(R.saldo).length}`,
+    `Conferência do aço por mês (posições, posições×qtd, peso de aço das peças, peças):`, ...d.chk.map(c => "  " + c.join("  "))].join("\n");
+  render();
+})();
+</script>
 {% endif %}
 {% endblock %}

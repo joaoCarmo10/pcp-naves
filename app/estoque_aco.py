@@ -1,19 +1,21 @@
-"""Estoque de aço lido do Plannix (estoque.sql): entradas cadastradas (certificados), movimentos, saldos gravados e
-consumo das peças cortadas. O app guarda o arquivo como veio e monta o resumo por aço na hora de mostrar."""
+"""Estoque de materiais lido do Plannix (estoque.sql).
+
+Entradas: o que o pessoal cadastra no Plannix (certificados de recebimento, com nota).
+Saídas: o consumo teórico da produção, peça a peça: aço do cadastro de armação no mês do 1o corte e dobra da peça,
+insumos do concreto pelo traço no mês do consumo. Por material, obra, seção, grupo e unidade.
+O app guarda o arquivo como veio e monta o resumo na hora de mostrar; os filtros rodam na própria página."""
 from __future__ import annotations
 
 import io
 import json
 import re
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import pandas as pd
 from sqlalchemy.orm import Session
 
 from .models import Config
-
-FONTES = ("CERT", "MOV", "SALDO", "MINMAX", "CONSUMO", "VINC")
 
 
 def _grava(db: Session, k: str, v: str) -> None:
@@ -28,17 +30,18 @@ def _cfg(db: Session, k: str) -> str:
 
 
 def _f(x) -> float:
+    s = str(x if x is not None else "").strip().replace(",", ".")
     try:
-        return float(str(x).replace(",", ".")) if str(x).strip() not in ("", "None", "nan") else 0.0
+        return float(s) if s not in ("", "None", "nan") else 0.0
     except ValueError:
         return 0.0
 
 
 def _d(x) -> datetime | None:
     s = str(x or "").strip()
-    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%d"):
+    for fmt, n in (("%Y-%m-%d %H:%M", 16), ("%Y-%m-%d", 10)):
         try:
-            return datetime.strptime(s[:16] if " " in s else s[:10], fmt)
+            return datetime.strptime(s[:n], fmt)
         except ValueError:
             pass
     return None
@@ -53,48 +56,74 @@ def ler(conteudo: bytes) -> list[dict]:
 
 def importar(db: Session, conteudo: bytes) -> dict:
     linhas = ler(conteudo)
-    cont = Counter(r["Fonte"] for r in linhas)
     _grava(db, "estoque_raw", conteudo.decode("latin-1"))
-    return {"linhas": len(linhas), "por_fonte": dict(cont)}
+    return {"linhas": len(linhas), "por_fonte": dict(Counter(r["Fonte"] for r in linhas))}
 
 
+def info(db: Session) -> dict | None:
+    return json.loads(_cfg(db, "estoque_banco") or "null")
+
+
+# ------------------------------------------------------------------ nomes dos materiais
 def _bitola(b: str) -> str:
     b = (b or "").strip().replace(",", ".")
     try:
-        v = float(b)
-        return f"Ø{v:.1f}".replace(".", ",")
+        return f"Ø{float(b):.1f}".replace(".", ",")
     except ValueError:
         return b
 
 
-def _nome(tipo: str, bitola: str) -> str:
-    t = re.sub(r"\s+", "", (tipo or "").upper())
-    t = re.sub(r"^CA(\d)", r"CA-\1", t)
-    return (t + " " + _bitola(bitola)).strip()
+def _tipo_aco(t: str) -> str:
+    t = re.sub(r"\s+", "", (t or "").upper())
+    return re.sub(r"^(CA|CP)(\d)", r"\1-\2", t)
 
 
-def _mat(r: dict, via: str) -> str:
-    """Nome do aço da linha pelo caminho escolhido: QD (QDTIPOMATERIAL -> PJACO), ACO (PJACO direto) ou CONV."""
-    pares = {"QD": ("QD tipo aço", "QD bitola"), "ACO": ("Aço tipo", "Aço bitola"), "CONV": ("Conv tipo", "Conv bitola")}
-    ordem = [via] + [v for v in ("QD", "ACO", "CONV") if v != via]
-    for v in ordem:
-        t, b = r.get(pares[v][0], ""), r.get(pares[v][1], "")
-        if t or b:
-            return _nome(t, b)
-        if v == via and via != "QD":
-            break
-    return f"material {r.get('Tipo material', '')}{r.get('Cod material', '')}".strip()
+def _aco(tipo: str, bitola: str) -> tuple[str, str] | None:
+    if not (tipo or bitola):
+        return None
+    t = _tipo_aco(tipo) or "Aço"
+    return t, f"{t} {_bitola(bitola)}".strip()
+
+
+def _insumo(nome: str) -> tuple[str, str] | None:
+    n = (nome or "").strip()
+    return ("Concreto", n[:1].upper() + n[1:]) if n else None
+
+
+def _mat_qd(r: dict) -> tuple[str, str] | None:
+    """Material pelo cadastro do certificado (QDTIPOMATERIAL): aço (PJACO) ou insumo do concreto."""
+    return _aco(r.get("QD tipo aço"), r.get("QD bitola")) or _insumo(r.get("QD concreto"))
+
+
+def _mat_direto(r: dict) -> tuple[str, str] | None:
+    """Material pelo código direto: aço (PJACO) ou insumo do concreto (GTABDINAMTRACO)."""
+    if (r.get("Tipo material") or "").upper().startswith("C"):
+        return _insumo(r.get("Insumo")) or _aco(r.get("Aço tipo"), r.get("Aço bitola"))
+    return _aco(r.get("Aço tipo"), r.get("Aço bitola")) or _insumo(r.get("Insumo"))
+
+
+def _sem_nome(r: dict) -> tuple[str, str]:
+    t = (r.get("Tipo material") or "").upper()[:1]
+    return ("Aço" if t == "A" else "Concreto" if t == "C" else "Outros",
+            f"material {r.get('Tipo material', '')} {r.get('Cod material', '')}".strip())
 
 
 def _sinal(mov: str) -> int:
     m = (mov or "").strip().upper()
-    if m[:1] in ("E", "C", "+") or m.startswith("ENT"):
+    if m[:1] in ("E", "+") or m.startswith("ENT"):
         return 1
-    if m[:1] in ("S", "B", "-", "R") or m.startswith("SAI"):
+    if m[:1] in ("S", "B", "-") or m.startswith("SAI"):
         return -1
     return 0
 
 
+def _ordem(tipo: str, nome: str):
+    g = {"CA-50": 0, "CA-60": 1, "CA-70": 2}.get(tipo, 3 if tipo.startswith("CA") else 4 if tipo.startswith("CP") else 5 if tipo == "Concreto" else 6)
+    mb = re.search(r"Ø(\d+),(\d)", nome)
+    return (g, tipo, float(f"{mb.group(1)}.{mb.group(2)}") if mb else 999, nome)
+
+
+# ------------------------------------------------------------------ resumo para a página
 def resumo(db: Session) -> dict | None:
     raw = _cfg(db, "estoque_raw")
     if not raw:
@@ -105,105 +134,78 @@ def resumo(db: Session) -> dict | None:
         por[r["Fonte"]].append(r)
     diag: dict = {"por_fonte": {k: len(v) for k, v in por.items()}}
 
-    # caminho do código de material nos movimentos/saldos: confere com o certificado ligado ao movimento
-    cert_cod = {r["Certificado"]: r for r in por["CERT"] if r.get("Certificado")}
+    # código de material dos movimentos/saldos: pelo cadastro do certificado (QD) ou direto? confere com os certificados
+    cert = {r["Certificado"]: r for r in por["CERT"] if r.get("Certificado")}
     votos = Counter()
     for r in por["MOV"]:
-        c = cert_cod.get(r.get("Certificado", ""))
-        if not c:
-            continue
-        if r["Cod material"] == c["Cod material"]:
+        c = cert.get(r.get("Certificado", ""))
+        if c and r["Cod material"] == c["Cod material"]:
             votos["QD"] += 1
-        if _nome(r.get("Aço tipo"), r.get("Aço bitola")) == _nome(c.get("QD tipo aço"), c.get("QD bitola")) and r.get("Aço tipo"):
-            votos["ACO"] += 1
+        if c and _mat_direto(r) and _mat_direto(r) == _mat_qd(c):
+            votos["DIRETO"] += 1
     if votos:
         via = votos.most_common(1)[0][0]
     else:
-        qd = sum(1 for r in por["MOV"] + por["SALDO"] if r.get("QD tipo aço"))
-        ac = sum(1 for r in por["MOV"] + por["SALDO"] if r.get("Aço tipo"))
-        via = "QD" if qd >= ac else "ACO"
-    diag["via"] = via
-    diag["votos"] = dict(votos)
-    diag["mov_codigos"] = dict(Counter(r.get("Mov", "") or "(vazio)" for r in por["MOV"]))
-    diag["tipo_material"] = {f: dict(Counter(r.get("Tipo material", "") or "(vazio)" for r in por[f])) for f in ("CERT", "MOV", "SALDO", "MINMAX")}
-    diag["unidades"] = dict(Counter(r.get("Unidade", "") or "(vazio)" for r in por["CERT"] + por["MOV"] + por["SALDO"]))
-    datas = [d for d in (_d(r.get("Data")) for r in por["CERT"] + por["MOV"]) if d]
-    diag["periodo"] = [min(datas).strftime("%d/%m/%Y"), max(datas).strftime("%d/%m/%Y")] if datas else None
+        via = "QD" if sum(1 for r in por["MOV"] + por["SALDO"] if _mat_qd(r)) >= sum(1 for r in por["MOV"] + por["SALDO"] if _mat_direto(r)) else "DIRETO"
+    diag.update(via=via, votos=dict(votos))
 
-    M: dict[str, dict] = {}
+    def mat_mov(r):
+        a, b = (_mat_qd(r), _mat_direto(r)) if via == "QD" else (_mat_direto(r), _mat_qd(r))
+        return a or b or _sem_nome(r)
 
-    def m(nome: str) -> dict:
-        return M.setdefault(nome, {"aco": nome, "ent": 0.0, "n_ent": 0, "ult_ent": None, "d0": None, "mov": defaultdict(float),
-                                   "mov_ent": 0.0, "mov_sai": 0.0, "mov_outro": 0.0, "saldo": None, "saldo_data": None,
-                                   "min": None, "max": None, "cons": [0.0, 0.0, 0.0], "cons30": [0.0, 0.0, 0.0], "vinc": [0.0, 0.0, 0.0],
-                                   "un": set(), "notas": []})
+    # peso do aço das saídas: soma das posições (peso) ou peso x quantidade, o que bater com o peso de aço das peças
+    chk = [sum(_f(r.get(k)) for r in por["CHK"]) for k in ("Qtde", "V1", "V2")]
+    col_aco = "V2" if chk[2] > 0 and abs(chk[1] - chk[2]) < abs(chk[0] - chk[2]) else "Qtde"
+    diag["peso_aco"] = {"posicoes": round(chk[0]), "posicoes_x_qtd": round(chk[1]), "peso_aco_pecas": round(chk[2]),
+                        "usado": "peso × quantidade" if col_aco == "V2" else "peso das posições"}
 
+    mats: dict[tuple, int] = {}
+    lista: list[list] = []
+
+    def idx(m: tuple[str, str]) -> int:
+        if m not in mats:
+            mats[m] = len(lista)
+            lista.append([m[0], m[1]])
+        return mats[m]
+
+    entradas, movs, saidas = [], [], []
     for r in por["CERT"]:
-        x, d = m(_mat(r, "QD")), _d(r.get("Data"))
-        x["ent"] += _f(r.get("Qtde")); x["n_ent"] += 1
-        if d:
-            x["ult_ent"] = max(x["ult_ent"] or d, d); x["d0"] = min(x["d0"] or d, d)
-        if r.get("Unidade"):
-            x["un"].add(r["Unidade"])
-        x["notas"].append({"data": d.strftime("%d/%m/%Y") if d else "", "qtde": _f(r.get("Qtde")), "nota": r.get("Nota", ""),
-                           "cert": r.get("Certificado", ""), "status": r.get("Mov", ""), "un": r.get("Unidade", "")})
-    for r in por["MOV"]:
-        x, q = m(_mat(r, via)), _f(r.get("Qtde"))
-        x["mov"][r.get("Mov", "") or "(vazio)"] += q
-        s = _sinal(r.get("Mov", ""))
-        x["mov_ent" if s > 0 else "mov_sai" if s < 0 else "mov_outro"] += abs(q) if s else q
         d = _d(r.get("Data"))
-        if d and s > 0:
-            x["d0"] = min(x["d0"] or d, d)
+        entradas.append([idx(_mat_qd(r) or _sem_nome(r)), d.strftime("%Y-%m-%d") if d else "", _f(r.get("Qtde")), r.get("Nota", ""),
+                         r.get("Certificado", ""), r.get("Unidade", ""), r.get("Mov", "")])
+    for r in por["MOV"]:
+        d, s = _d(r.get("Data")), _sinal(r.get("Mov"))
+        movs.append([idx(mat_mov(r)), d.strftime("%Y-%m-%d") if d else "", _f(r.get("Qtde")) * (s or 1), r.get("Mov", ""), r.get("Unidade", ""),
+                     r.get("Obra", "")])
+    saldo = {}
     for r in por["SALDO"]:
-        x, d = m(_mat(r, via)), _d(r.get("Data"))
-        if d and (x["saldo_data"] is None or d >= x["saldo_data"]):
-            x["saldo"], x["saldo_data"] = _f(r.get("Qtde")), d
-    for r in por["MINMAX"]:
-        x = m(_mat(r, via))
-        x["min"], x["max"] = _f(r.get("V1")), _f(r.get("V2"))
-    hoje = datetime.now()
-    cons_mes: dict[str, dict[str, list]] = defaultdict(dict)
-    for r in por["CONSUMO"]:
-        nome = _mat(r, "ACO")
-        if nome not in M:
-            continue        # aço que nunca entrou no estoque (ex.: cordoalha, se não for controlada)
-        x, d = M[nome], _d(r.get("Data"))
-        v = [_f(r.get("V1")), _f(r.get("V2")), _f(r.get("V3"))]
-        cons_mes[nome][r.get("Chave", "")] = v
-        if d and x["d0"] and d.date() >= x["d0"].date().replace(day=1):
-            x["cons"] = [a + b for a, b in zip(x["cons"], v)]
-        if d and d.date() >= (hoje - timedelta(days=31)).date().replace(day=1):
-            x["cons30"] = [a + b for a, b in zip(x["cons30"], v)]
-    for r in por["VINC"]:
-        nome = _mat(r, "ACO")
-        if nome in M:
-            M[nome]["vinc"] = [a + b for a, b in zip(M[nome]["vinc"], [_f(r.get("V1")), _f(r.get("V2")), _f(r.get("V3"))])]
+        i, d = idx(mat_mov(r)), _d(r.get("Data"))
+        if d and (i not in saldo or d >= saldo[i][0]):
+            saldo[i] = (d, _f(r.get("Qtde")))
+    minmax = {idx(mat_mov(r)): [_f(r.get("V1")), _f(r.get("V2"))] for r in por["MINMAX"]}
+    sem_traco = 0
+    for r in por["SAIDA"]:
+        if (r.get("Tipo material") or "").upper() == "A":
+            # peso de aço: col_aco vem do CHK ("Qtde" = posições, "V2" = posições x qtd); nas saídas V2 é peso x qtd
+            m, q = _aco(r.get("Aço tipo"), r.get("Aço bitola")) or _sem_nome(r), _f(r.get("V2" if col_aco == "V2" else "Qtde"))
+        else:
+            sem = r.get("Mov") == "0"
+            sem_traco += sem
+            m = _insumo(r.get("Insumo")) or (_aco(r.get("Aço tipo"), r.get("Aço bitola")) if sem else None) or _sem_nome(r)
+            q = _f(r.get("Qtde"))
+        if not q:
+            continue
+        saidas.append([idx(m), (r.get("Chave") or "")[:7], r.get("Obra") or "(sem obra)", r.get("Seção") or "(sem seção)",
+                       r.get("Grupo") or "", r.get("Unidade") or "", round(q, 3), int(_f(r.get("N")))])
+    diag["insumo_sem_traco"] = sem_traco
+    diag["tipo_material"] = {f: dict(Counter(r.get("Tipo material", "") or "(vazio)" for r in por[f])) for f in ("CERT", "MOV", "SALDO", "SAIDA")}
+    diag["mov_codigos"] = dict(Counter(r.get("Mov", "") or "(vazio)" for r in por["MOV"]))
+    datas = sorted(e[1] for e in entradas if e[1])
+    diag["primeira_entrada"] = datas[0] if datas else ""
+    diag["chk"] = [[r.get("Chave"), _f(r.get("Qtde")), _f(r.get("V1")), _f(r.get("V2")), int(_f(r.get("N")))] for r in por["CHK"]]
 
-    def chave(x):
-        t = x["aco"]
-        g = 0 if t.startswith("CA-50") else 1 if t.startswith("CA-60") else 2 if t.startswith("CA-70") else 3 if t.startswith("CA") else 4
-        mb = re.search(r"Ø(\d+),(\d)", t)
-        return (g, t.split(" ")[0], float(f"{mb.group(1)}.{mb.group(2)}") if mb else 999)
-
-    itens = []
-    for x in sorted(M.values(), key=chave):
-        x["mov"] = dict(x["mov"]); x["un"] = sorted(x["un"])
-        x["ult_ent"] = x["ult_ent"].strftime("%d/%m/%Y") if x["ult_ent"] else ""
-        x["d0"] = x["d0"].strftime("%d/%m/%Y") if x["d0"] else ""
-        x["saldo_data"] = x["saldo_data"].strftime("%d/%m/%Y") if x["saldo_data"] else ""
-        x["notas"].sort(key=lambda n: datetime.strptime(n["data"], "%d/%m/%Y") if n["data"] else datetime.min, reverse=True)
-        x["tipo"] = x["aco"].split(" ")[0]
-        itens.append(x)
-    tipos = defaultdict(lambda: {"ent": 0.0, "mov_ent": 0.0, "mov_sai": 0.0, "saldo": 0.0, "tem_saldo": False, "cons": [0.0, 0.0, 0.0]})
-    for x in itens:
-        t = tipos[x["tipo"]]
-        t["ent"] += x["ent"]; t["mov_ent"] += x["mov_ent"]; t["mov_sai"] += x["mov_sai"]
-        if x["saldo"] is not None:
-            t["saldo"] += x["saldo"]; t["tem_saldo"] = True
-        t["cons"] = [a + b for a, b in zip(t["cons"], x["cons"])]
-    return {"itens": itens, "tipos": dict(tipos), "diag": diag, "cons_mes": {k: dict(v) for k, v in cons_mes.items()}}
-
-
-def info(db: Session) -> dict | None:
-    return json.loads(_cfg(db, "estoque_banco") or "null")
+    ordem = sorted(range(len(lista)), key=lambda i: _ordem(*lista[i]))
+    nomes = {r.get("Obra"): r.get("Nome obra") for r in por["SAIDA"] if r.get("Obra") and r.get("Nome obra")}
+    return {"mats": lista, "ordem": ordem, "entradas": entradas, "movs": movs, "saidas": saidas,
+            "saldo": {i: [d.strftime("%Y-%m-%d"), v] for i, (d, v) in saldo.items()}, "minmax": minmax,
+            "obras": nomes, "diag": diag, "hoje": datetime.now().strftime("%Y-%m")}
