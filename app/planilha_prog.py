@@ -129,6 +129,12 @@ def gerar(db: Session, rev: RevisaoProg, inicio: date | None = None) -> bytes:
     rel = rev.relatorio or {}
     ini = inicio or rev.inicio
     itens = [i for i in rev.itens if i.data >= ini]
+    # peça já concretada antes do início não é mais programação (o quadro também não mostra): sai da planilha
+    from .models import Peca
+    cods_ = [i.codigo for i in itens if i.codigo]
+    feitas = {c for c, df, fb in db.execute(select(Peca.codigo, Peca.data_fabricacao, Peca.fabricada).where(Peca.codigo.in_(cods_ or [""])))
+              if fb and (df is None or df < ini)}
+    itens = [i for i in itens if not (i.codigo and i.codigo in feitas)]
     fim_per = date.fromisoformat(rel["fim"]) if rel.get("fim") else rev.fim
     ult = max([i.data for i in itens] + [ini])
     dias = [ini + timedelta(days=k) for k in range((ult - ini).days + 1)]
