@@ -2404,6 +2404,27 @@ def test_estoque_materiais_plannix(cliente):
     h = cliente.get("/estoque").text
     assert "Entradas (somadas)" in h and "fSec" in h and "fObra" in h and "NF 10" in h
     assert res["contagem"]["data"] == "2026-12-09" and res["contagem"]["kg"][i] == 74000     # contagem física padrão
+    # previsto pelo planejamento oficial: peça ainda não cortada entra; cortada não
+    from datetime import date, datetime, timedelta
+    from app.models import AcoPeca, EtapaBip, ItemProg, RevisaoProg
+    db = SessionLocal()
+    rv = RevisaoProg(nome="Oficial teste", rascunho=False)
+    db.add(rv); db.flush()
+    d2 = date.today() + timedelta(days=2)
+    db.add_all([ItemProg(revisao_id=rv.id, data=d2, codigo="5001", obra="SMF", peca="V1", secao="V40X60"),
+                ItemProg(revisao_id=rv.id, data=d2, codigo="5002", obra="SMF", peca="V2", secao="V40X60"),
+                ItemProg(revisao_id=rv.id, data=d2, codigo=None, obra="SMF", peca="NJ", qtd=3),
+                AcoPeca(codigo="5001", sigla="SMF", peca="V1", itens=[{"origem": "peca", "tipo": "CA-50", "bitola": "10.0", "kg": 120.5, "prot": False},
+                                                                     {"origem": "peca", "tipo": "CA-60", "bitola": "5.0", "kg": 8, "prot": False}]),
+                AcoPeca(codigo="5002", sigla="SMF", peca="V2", itens=[{"origem": "peca", "tipo": "CA-50", "bitola": "10.0", "kg": 99, "prot": False}]),
+                EtapaBip(codigo="5002", etapa="CORTEDOBRA", quando=datetime(2026, 12, 8, 9, 0))])
+    db.commit()
+    res = estoque_aco.resumo(db)
+    db.close()
+    pv = res["previsto"]
+    assert pv["pecas"] == 1 and pv["sem_codigo"] == 3
+    assert sum(l[4] for l in pv["linhas"] if l[0] == i) == 120.5 and {l[2] for l in pv["linhas"]} == {"SMF"}
+    assert "Previsto pelo planejamento" in cliente.get("/estoque").text
     r = cliente.post("/estoque/contagem", data={"data": "2026-11-14", "un": "t", "nome_0": "CA-50 Ø10,0", "kg_0": "70,5",
                                                 "nome_1": "CA-60 Ø5,0", "kg_1": ""}, follow_redirects=True)
     assert "Contagem de 14/11/2026 salva: 1 materiais" in r.text

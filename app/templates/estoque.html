@@ -23,7 +23,7 @@
   <p>Ainda não chegou nada do Plannix. O notebook da sala precisa da atualização com o <code>estoque.sql</code>; depois de instalada, rode o <b>rodar_agora.bat</b>.</p>
 {% else %}
 {% if flash %}<p class="es-nota" style="color:{{ '#c62828' if flash.startswith('Erro') else 'inherit' }}">{{ flash }}</p>{% endif %}
-<p class="es-nota"><b>Inventário</b>: a contagem física de cada material (editável abaixo). O ajuste lançado no Plannix não serve: ele é a diferença que o sistema somou para chegar na contagem, não o estoque contado. Exceção: material cujo 1º lançamento foi o próprio ajuste (ex.: CA-70), aí o ajuste é a contagem. <b>Entradas</b>: lançamentos de entrada depois do inventário (quantidade de lançamentos e peso). <b>Saídas</b>: consumo teórico da produção a partir do dia seguinte ao inventário, peça a peça (quantidade de peças e peso): aço pelo cadastro de armação no 1º corte e dobra da peça, insumos do concreto pelo traço na concretagem, mais as saídas lançadas à mão no estoque. <b>Saldo</b> = inventário + entradas − saídas; sem contagem, não há saldo. Aço em kg; insumos na unidade do Plannix.</p>
+<p class="es-nota"><b>Inventário</b>: a contagem física de cada material (editável abaixo). O ajuste lançado no Plannix não serve: ele é a diferença que o sistema somou para chegar na contagem, não o estoque contado. Exceção: material cujo 1º lançamento foi o próprio ajuste (ex.: CA-70), aí o ajuste é a contagem. <b>Entradas</b>: lançamentos de entrada depois do inventário (quantidade de lançamentos e peso). <b>Saídas</b>: consumo teórico da produção a partir do dia seguinte ao inventário, peça a peça (quantidade de peças e peso): aço pelo cadastro de armação no 1º corte e dobra da peça, insumos do concreto pelo traço na concretagem, mais as saídas lançadas à mão no estoque. <b>Saldo</b> = inventário + entradas − saídas; sem contagem, não há saldo. <b>Previsto</b>: aço das peças do planejamento oficial que ainda não passaram no corte e dobra (inclui atrasadas de até 2 semanas){% if r.previsto and r.previsto.ate %}, até {{ r.previsto.ate.split("-")|reverse|join("/") }}{% endif %}; "Até" limita o horizonte. Aço em kg; insumos na unidade do Plannix.</p>
 <div class="es-f">
   <label>Base<select id="fBase"><option value="inv">Inventário (último ajuste)</option><option value="hist">Todo o histórico</option></select></label>
   <label>Tipo<select id="fTipo"><option value="">Todos</option></select></label>
@@ -36,8 +36,8 @@
   <button type="button" class="sec" id="fLimpa">Limpar</button>
 </div>
 <p class="es-nota" id="avisoObra" hidden>Com obra ou seção filtrada, só as saídas valem: inventário e entradas não são lançados por obra, então não há saldo.</p>
-<table class="es" id="tab"><thead><tr><th rowspan="2">Material</th><th colspan="2" style="text-align:center">Inventário</th><th colspan="2" style="text-align:center">Entradas (somadas)</th><th colspan="2" style="text-align:center">Saídas (somadas)</th><th rowspan="2">Saldo (kg)</th></tr>
-  <tr><th>Data</th><th>Peso (kg)</th><th>Lançamentos</th><th>Peso (kg)</th><th>Peças</th><th>Peso (kg)</th></tr></thead><tbody></tbody></table>
+<table class="es" id="tab"><thead><tr><th rowspan="2">Material</th><th colspan="2" style="text-align:center">Inventário</th><th colspan="2" style="text-align:center">Entradas (somadas)</th><th colspan="2" style="text-align:center">Saídas (somadas)</th><th rowspan="2">Saldo (kg)</th><th colspan="2" style="text-align:center">Previsto pelo planejamento</th><th rowspan="2">Saldo após o plano (kg)</th></tr>
+  <tr><th>Data</th><th>Peso (kg)</th><th>Lançamentos</th><th>Peso (kg)</th><th>Peças</th><th>Peso (kg)</th><th>Peças</th><th>Peso (kg)</th></tr></thead><tbody></tbody></table>
 <details class="es-d" id="dCont"><summary>Contagem do inventário ({{ r.contagem.data.split("-")|reverse|join("/") if r.contagem.data }}{{ " · " ~ r.contagem.quem if r.contagem.quem }})</summary>
   {% if pode %}<form method="post" action="/estoque/contagem" style="margin-top:6px">
     <div class="es-f" style="margin:0 0 6px"><label>Data da contagem<input type="date" name="data" value="{{ r.contagem.data }}" required></label>
@@ -110,22 +110,29 @@
       sai[s[0]] = (sai[s[0]] || 0) + s[6]; npc[s[0]] = (npc[s[0]] || 0) + s[7];
       const k = s[2] + "\t" + s[3]; const x = os[k] || (os[k] = [s[2], s[3], 0, 0]); x[2] += s[7]; x[3] += s[6];
     }
+    const prv = {}, nprv = {};
+    for (const p of (R.previsto || {}).linhas || []) {
+      if (!okMat(p[0]) || (ate && p[1].slice(0, 7) > ate) || (sc && p[3] !== sc) || (ob && p[2] !== ob)) continue;
+      prv[p[0]] = (prv[p[0]] || 0) + p[4]; nprv[p[0]] = (nprv[p[0]] || 0) + p[5];
+    }
     const linhas = []; let grp = null, gt = null;
     const td = (v, c = "") => `<td class="${c}">${semEnt ? "–" : v}</td>`;
     const fecha = () => { if (gt && gt.n > 1) { const sd = gt.i + gt.e - gt.s;
-      linhas.push(`<tr class="grp"><td>Total ${esc(grp)}</td><td>${gt.falta ? "parcial" : ""}</td>${td(fmt(gt.i))}${td(fmt(gt.ne))}${td(fmt(gt.e))}<td>${fmt(gt.np)}</td><td>${fmt(gt.s)}</td>${td(gt.falta ? "–" : fmt(sd), sd < 0 && !semEnt && !gt.falta ? "es-neg" : "")}</tr>`); } };
+      const sp = sd - gt.p;
+      linhas.push(`<tr class="grp"><td>Total ${esc(grp)}</td><td>${gt.falta ? "parcial" : ""}</td>${td(fmt(gt.i))}${td(fmt(gt.ne))}${td(fmt(gt.e))}<td>${fmt(gt.np)}</td><td>${fmt(gt.s)}</td>${td(gt.falta ? "–" : fmt(sd), sd < 0 && !semEnt && !gt.falta ? "es-neg" : "")}<td>${fmt(gt.npp)}</td><td>${fmt(gt.p)}</td>${td(gt.falta ? "–" : fmt(sp), sp < 0 && !semEnt && !gt.falta ? "es-neg" : "")}</tr>`); } };
     for (const i of ORD) {
       const a = anc(i);
-      if (!(i in ent) && !(i in sai) && !(a && a[1] != null && okMat(i) && !semEnt)) continue;
+      if (!(i in ent) && !(i in sai) && !(i in prv) && !(a && a[1] != null && okMat(i) && !semEnt)) continue;
       const tp = M[i][0];
-      if (tp !== grp) { fecha(); grp = tp; gt = {i: 0, e: 0, s: 0, ne: 0, np: 0, n: 0, falta: false}; linhas.push(`<tr class="grp"><td colspan="8">${esc(tp)}</td></tr>`); }
+      if (tp !== grp) { fecha(); grp = tp; gt = {i: 0, e: 0, s: 0, ne: 0, np: 0, p: 0, npp: 0, n: 0, falta: false}; linhas.push(`<tr class="grp"><td colspan="11">${esc(tp)}</td></tr>`); }
       const falta = !!(a && a[1] == null), inv = a && a[1] != null ? a[1] : 0, e = ent[i] || 0, s = sai[i] || 0, sd = inv + e - s;
+      const p = prv[i] || 0, sp = sd - p; gt.p += p; gt.npp += nprv[i] || 0;
       gt.falta = gt.falta || falta; gt.i += inv; gt.e += e; gt.s += s; gt.ne += nent[i] || 0; gt.np += npc[i] || 0; gt.n++;
       const dt = a ? `${br(a[0])} <span class="meta">${esc(a[2])}</span>` : "";
-      linhas.push(`<tr><td>${esc(M[i][1])}</td><td>${semEnt ? "–" : dt}</td>${td(a && !falta ? fmt(inv) : "–")}${td(fmt(nent[i] || 0))}${td(fmt(e))}<td>${fmt(npc[i] || 0)}</td><td>${fmt(s)}</td>${td(falta || (!a && base === "inv") ? "–" : `<b>${fmt(sd)}</b>`, sd < 0 && !semEnt && !falta ? "es-neg" : "")}</tr>`);
+      linhas.push(`<tr><td>${esc(M[i][1])}</td><td>${semEnt ? "–" : dt}</td>${td(a && !falta ? fmt(inv) : "–")}${td(fmt(nent[i] || 0))}${td(fmt(e))}<td>${fmt(npc[i] || 0)}</td><td>${fmt(s)}</td>${td(falta || (!a && base === "inv") ? "–" : `<b>${fmt(sd)}</b>`, sd < 0 && !semEnt && !falta ? "es-neg" : "")}<td>${fmt(nprv[i] || 0)}</td><td>${fmt(p)}</td>${td(falta || (!a && base === "inv") ? "–" : `<b>${fmt(sp)}</b>`, sp < 0 && !semEnt && !falta ? "es-neg" : "")}</tr>`);
     }
     fecha();
-    $("tab").tBodies[0].innerHTML = linhas.join("") || `<tr><td colspan="8">Nada com esses filtros.</td></tr>`;
+    $("tab").tBodies[0].innerHTML = linhas.join("") || `<tr><td colspan="11">Nada com esses filtros.</td></tr>`;
     $("tabOS").tBodies[0].innerHTML = Object.values(os).sort((a, b) => b[3] - a[3]).slice(0, 300)
       .map(x => `<tr><td>${esc(x[0])}</td><td>${esc(x[1])}</td><td>${fmt(x[2])}</td><td>${fmt(x[3])}</td></tr>`).join("");
     $("tabE").tBodies[0].innerHTML = E.sort((a, b) => b[1].localeCompare(a[1]))
@@ -138,7 +145,7 @@
   $("diag").textContent = [`Linhas por fonte: ${JSON.stringify(d.por_fonte)}`, `1ª entrada lançada: ${d.primeira_entrada || "–"} · início do controle: ${JSON.stringify(d.inicio_classe)} · certificados: ${d.certificados}`,
     `Peso do aço das saídas: ${JSON.stringify(d.peso_aco)}`, `Código dos movimentos lido como: ${d.via} ${JSON.stringify(d.votos)}`,
     `Códigos de movimento: ${JSON.stringify(d.mov_codigos)}`, `Tipo de material: ${JSON.stringify(d.tipo_material)}`,
-    `Insumos sem traço nas saídas: ${d.insumo_sem_traco}`, `Inventário (último ajuste) por material: ${Object.entries(AJU).map(([i, a]) => M[i][1] + " " + br(a[0]) + " " + fmt(a[1])).join("; ")}`,
+    `Insumos sem traço nas saídas: ${d.insumo_sem_traco}`, `Previsto: ${JSON.stringify(Object.fromEntries(Object.entries(R.previsto || {}).filter(([k]) => k !== "linhas")))}`, `Inventário (último ajuste) por material: ${Object.entries(AJU).map(([i, a]) => M[i][1] + " " + br(a[0]) + " " + fmt(a[1])).join("; ")}`,
     `Movimentos lançados no Plannix: ${R.movs.length}`, `Saldos gravados no Plannix: ${Object.keys(R.saldo).length}`,
     `Conferência do aço por mês (posições, posições×qtd, peso de aço das peças, peças):`, ...d.chk.map(c => "  " + c.join("  "))].join("\n");
   // formulário da contagem: aço controlado no Plannix (tem ajuste, entrada ou contagem)

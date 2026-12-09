@@ -265,9 +265,68 @@ def resumo(db: Session) -> dict | None:
     cont_idx = {idx(_ordem_nome(n)): kg for n, kg in cont.get("itens", {}).items()}
     # ajuste que foi a 1a entrada do material (nada antes): aí o ajuste é a própria contagem
     ajuste_eh_contagem = sorted(i for i, a in ajuste.items() if inicio.get(i) == a[0])
+    try:
+        prev = previsto(db, lista, idx)
+    except Exception as e:      # planejamento estranho não derruba a tela de estoque
+        prev = {"linhas": [], "ate": "", "erro": str(e)[:200]}
     ordem = sorted(range(len(lista)), key=lambda i: _ordem(*lista[i]))
     nomes = {r.get("Obra"): r.get("Nome obra") for r in por["SAIDA"] if r.get("Obra") and r.get("Nome obra")}
     return {"mats": lista, "ordem": ordem, "entradas": entradas, "movs": movs, "saidas": saidas, "inicio": {**sem_ent, **inicio}, "sem_entrada": sorted(sem_ent), "ajuste": ajuste,
-            "contagem": {"data": cont.get("data", ""), "quem": cont.get("quem", ""), "kg": cont_idx}, "aj_cont": ajuste_eh_contagem,
+            "previsto": prev, "contagem": {"data": cont.get("data", ""), "quem": cont.get("quem", ""), "kg": cont_idx}, "aj_cont": ajuste_eh_contagem,
             "saldo": {i: [d.strftime("%Y-%m-%d"), v] for i, (d, v) in saldo.items()}, "minmax": minmax,
             "obras": nomes, "diag": diag, "hoje": datetime.now().strftime("%Y-%m")}
+
+
+# ------------------------------------------------------------------ consumo previsto pelo planejamento oficial
+def previsto(db: Session, mats: list, idx_de) -> dict:
+    """Aço das peças do planejamento oficial que ainda não passaram no corte e dobra (o que já foi cortado já saiu do
+    estoque: está na contagem ou nas saídas). Inclui as atrasadas do plano. Uma linha por material, dia do plano, obra e
+    seção, com kg e peças. Peça sem cadastro de aço no Plannix (ou lote sem código) fica de fora e é contada à parte."""
+    from sqlalchemy import select
+    from .models import AcoPeca, EtapaBip, ItemProg, Peca
+    from .programacao import revisao_atual
+    rev = revisao_atual(db)
+    if not rev:
+        return {"linhas": [], "ate": "", "sem_aco": 0, "sem_codigo": 0, "pecas": 0}
+    from datetime import date, timedelta
+    corte = date.today() - timedelta(days=14)      # atrasada de até 2 semanas ainda vai ser feita; mais antiga é resto de plano velho
+    itens = list(db.scalars(select(ItemProg).where(ItemProg.revisao_id == rev.id, ItemProg.data >= corte).order_by(ItemProg.data)))
+    vistos: set[str] = set()
+    cods = {i.codigo for i in itens if i.codigo}
+    pecas = {p.codigo: p for p in db.scalars(select(Peca).where(Peca.codigo.in_(cods or {""})))}
+    cortadas = set(db.scalars(select(EtapaBip.codigo).where(EtapaBip.codigo.in_(cods or {""}), EtapaBip.etapa == "CORTEDOBRA")))
+    aco = {a.codigo: a for a in db.scalars(select(AcoPeca).where(AcoPeca.codigo.in_(cods or {""})))}
+    agg: dict[tuple, list] = {}
+    sem_aco = sem_cod = n = 0
+    ate = ""
+    for i in itens:
+        if not i.codigo:
+            sem_cod += i.qtd or 1
+            continue
+        if i.codigo in vistos:
+            continue
+        vistos.add(i.codigo)
+        p = pecas.get(i.codigo)
+        if i.codigo in cortadas or (p and (p.fabricada or p.hora_corte_dobra)):
+            continue
+        a = aco.get(i.codigo)
+        if not a or not a.itens:
+            sem_aco += 1
+            continue
+        n += 1
+        d = i.data.strftime("%Y-%m-%d")
+        ate = max(ate, d)
+        sec = (p.secao if p and p.secao else i.secao) or "(sem seção)"
+        for it in a.itens:
+            kg = _f(it.get("kg"))
+            if not kg:
+                continue
+            m = _aco(it.get("tipo"), it.get("bitola"))
+            if not m:
+                continue
+            k = (idx_de(m), d, a.sigla or i.obra, sec)
+            x = agg.setdefault(k, [0.0, set()])
+            x[0] += kg
+            x[1].add(i.codigo)
+    linhas = [[k[0], k[1], k[2], k[3], round(v[0], 2), len(v[1])] for k, v in agg.items()]
+    return {"linhas": linhas, "ate": ate, "sem_aco": sem_aco, "sem_codigo": sem_cod, "pecas": n, "revisao": rev.nome, "desde": corte.strftime("%Y-%m-%d")}
