@@ -60,8 +60,9 @@ def importar(db: Session, conteudo: bytes) -> dict:
     return {"linhas": len(linhas), "por_fonte": dict(Counter(r["Fonte"] for r in linhas))}
 
 
-# contagem física do inventário de 14/11/2026 (passada pelo estagiário em 09/12), em kg; o 5,0 mm é CA-60 no Plannix
-CONTAGEM_INICIAL = {"data": "2026-11-14", "quem": "estagiário (mensagem de 09/12)", "itens": {
+# contagem física passada pelo estagiário em 09/12/2026, em kg; o 5,0 mm é CA-60 no Plannix. É o estoque de 09/12, não o de 14/11:
+# com 14/11 o Ø25 ficaria negativo (consumiu 10,9 t sem entrada) e o CA-70 Ø20 bate com hoje (32 t - 1,5 t consumidas = 30,5 t, contado 29 t)
+CONTAGEM_INICIAL = {"data": "2026-12-09", "quem": "estagiário (mensagem de 09/12)", "itens": {
     "CA-50 Ø25,0": 6000, "CA-50 Ø20,0": 24000, "CA-50 Ø16,0": 36000, "CA-50 Ø12,5": 54000, "CA-50 Ø10,0": 74000,
     "CA-50 Ø8,0": 16000, "CA-50 Ø6,3": 12000, "CA-60 Ø5,0": 3000, "CA-70 Ø20,0": 29000, "CA-70 Ø16,0": 20000}}
 

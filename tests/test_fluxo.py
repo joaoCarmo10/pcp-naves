@@ -2403,7 +2403,7 @@ def test_estoque_materiais_plannix(cliente):
     assert ic not in res["inicio"]          # concreto sem nenhuma entrada lançada: sem início de controle and res["obras"]["SMF"] == "Shopping"
     h = cliente.get("/estoque").text
     assert "Entradas (somadas)" in h and "fSec" in h and "fObra" in h and "NF 10" in h
-    assert res["contagem"]["data"] == "2026-11-14" and res["contagem"]["kg"][i] == 74000     # contagem física padrão
+    assert res["contagem"]["data"] == "2026-12-09" and res["contagem"]["kg"][i] == 74000     # contagem física padrão
     r = cliente.post("/estoque/contagem", data={"data": "2026-11-14", "un": "t", "nome_0": "CA-50 Ø10,0", "kg_0": "70,5",
                                                 "nome_1": "CA-60 Ø5,0", "kg_1": ""}, follow_redirects=True)
     assert "Contagem de 14/11/2026 salva: 1 materiais" in r.text
