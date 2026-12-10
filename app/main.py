@@ -1255,6 +1255,13 @@ def _acessorios_obra(db: Session, obra: str) -> dict:
     return {"cards": cards, "sel": sel, "linhas": linhas, "nc": nc, "resumo": po["obras"].get(sel)}
 
 
+@app.get("/acessorios/neoprene", response_class=HTMLResponse)
+def acessorios_neoprene(request: Request, db: Session = Depends(get_db)):
+    """Placas de neoprene de 1 m² a pedir: peças a expedir + planejamento oficial, encaixadas por espessura."""
+    from . import acessorios as ac
+    return tpl.TemplateResponse(request, "acessorios_neoprene.html", {"r": ac.neoprene(db, date.today()), "fmt": ac.fmt, "aba": "neoprene"})
+
+
 @app.get("/acessorios/obras", response_class=HTMLResponse)
 def acessorios_obras(request: Request, obra: str = "", db: Session = Depends(get_db)):
     from . import acessorios as ac

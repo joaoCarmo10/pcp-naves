@@ -290,3 +290,98 @@ def baixar(db: Session, quem: str, linhas: list[dict], obra: str = "", peca: str
         n += 1
     db.commit()
     return n
+
+
+# ---------------------------------------------------------------- neoprene: placas a pedir
+NEOPRENE = "Neoprene / elastômero"
+
+
+def _medidas(dim: str) -> tuple[float, float, float] | None:
+    """(espessura, a, b) em mm a partir de '360 x 360 x 10' ou '20 x 300 x 330': a espessura é a menor medida."""
+    ns = [float(x.replace(",", ".")) for x in re.findall(r"\d+(?:[.,]\d+)?", dim or "")]
+    if len(ns) != 3 or min(ns) <= 0:
+        return None
+    ns.sort()
+    return ns[0], ns[1], ns[2]
+
+
+def _placas(rets: list[tuple[float, float]], lado: float = 1000, folga: float = 5) -> int:
+    """Quantas placas lado x lado cabem os retângulos (com folga de corte entre peças, girando quando ajuda)."""
+    if not rets:
+        return 0
+    rets = [(a, b) for a, b in rets if a <= lado and b <= lado]
+    try:
+        from rectpack import MaxRectsBssf, SORT_AREA, newPacker
+        pk = newPacker(pack_algo=MaxRectsBssf, sort_algo=SORT_AREA, rotation=True)
+        for a, b in rets:
+            pk.add_rect(a + folga, b + folga)
+        pk.add_bin(lado + folga, lado + folga, count=float("inf"))
+        pk.pack()
+        return len(pk)
+    except ImportError:      # sem a biblioteca: área com 15% de perda
+        import math
+        return math.ceil(sum(a * b for a, b in rets) / (lado * lado) / 0.85)
+
+
+def neoprene(db: Session, hoje: date) -> dict:
+    """Neoprene/elastômero das peças a expedir (fabricadas, ainda não expedidas, obras ativas) e das planejadas (plano
+    oficial, ainda não fabricadas, inclui atrasadas de até 2 semanas), agrupado por espessura e encaixado em placas de 1 m²."""
+    from . import programacao as pg
+    obras = {o.id: o for o in db.scalars(select(Obra).where(Obra.ativa.is_(True)))}
+    expedir = list(db.scalars(select(Peca).where(Peca.obra_id.in_(list(obras) or [0]), Peca.fabricada.is_(True),
+                                                 Peca.data_expedida.is_(None), Peca.montada.is_not(True))))
+    rev = pg.revisao_atual(db)
+    plan: list[tuple[Peca, int]] = []
+    if rev:
+        its = list(db.scalars(select(ItemProg).where(ItemProg.revisao_id == rev.id, ItemProg.data >= hoje - timedelta(days=14))
+                              .order_by(ItemProg.data)))
+        cods = list({i.codigo for i in its if i.codigo})
+        pecas = {p.codigo: p for p in db.scalars(select(Peca).where(Peca.codigo.in_(cods or [""])))}
+        vistos: set = set()
+        for i in its:
+            p = pecas.get(i.codigo or "")
+            if not p or p.fabricada or p.codigo in vistos:
+                continue
+            vistos.add(p.codigo)
+            plan.append((p, 1))
+    todos = [p.codigo for p in expedir] + [p.codigo for p, _ in plan]
+    comps = {c.codigo: c for c in db.scalars(select(ComplementoPeca).where(ComplementoPeca.codigo.in_(todos or [""])))}
+    fichas = {f.codigo: f for f in db.scalars(select(FichaFab))}
+    idx = cad.indice(db)
+    itens: dict[str, dict] = {}
+    pecas_com = {"expedir": set(), "planejado": set()}
+    for orig, lista in (("expedir", [(p, 1) for p in expedir]), ("planejado", plan)):
+        for p, n in lista:
+            f = fichas.get(p.codigo)
+            for it in itens_da_peca(db, p, cad.de_peca(idx, p), dict(f.dados) if f else {}, comps.get(p.codigo), tipo_f=fichas.get(fch.chave_tipo(p))):
+                if it["familia"] != NEOPRENE:
+                    continue
+                x = itens.setdefault(it["chave"], {"nome": it["nome"], "un": it["un"], "dim": it["dim"], "mat": it["mat"],
+                                                   "expedir": 0.0, "planejado": 0.0, "obras": defaultdict(float)})
+                x[orig] += it["qtd"] * n
+                x["obras"][p.obra.nome if p.obra else ""] += it["qtd"] * n
+                pecas_com[orig].add(p.codigo)
+    grupos: dict[float, dict] = {}
+    sem_medida = []
+    for x in sorted(itens.values(), key=lambda x: (-(x["expedir"] + x["planejado"]), x["nome"])):
+        x["total"] = x["expedir"] + x["planejado"]
+        x["obras"] = dict(x["obras"])
+        m = _medidas(x["dim"])
+        if not m or (x["un"] or "un").lower() not in ("un", "und", "pç", "pc", "peça"):
+            sem_medida.append(x)
+            continue
+        esp, a, b = m
+        g = grupos.setdefault(esp, {"esp": esp, "itens": [], "rets": [], "rets_plan": [], "pecas": 0, "area": 0.0})
+        x["area_un"] = a * b / 1e6
+        g["itens"].append(x)
+        q = int(round(x["total"]))
+        g["rets"] += [(a, b)] * q
+        g["rets_plan"] += [(a, b)] * int(round(x["planejado"]))
+        g["pecas"] += q
+        g["area"] += x["area_un"] * q
+    for g in grupos.values():
+        g["placas"] = _placas(g.pop("rets"))
+        g["placas_plan"] = _placas(g.pop("rets_plan"))
+    return {"grupos": [grupos[k] for k in sorted(grupos)], "sem_medida": sem_medida,
+            "n_expedir": len(pecas_com["expedir"]), "n_planejado": len(pecas_com["planejado"]),
+            "plano": rev.nome if rev else "", "pecas_expedir": len(expedir), "pecas_plano": len(plan)}
