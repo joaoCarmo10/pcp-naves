@@ -1614,12 +1614,18 @@ def test_complemento_total_do_tipo_vira_por_unidade(cliente):
     linhas.append(["9120", "9999", "LA9", "", "LA", "LA", "7", "und", "", "", "1250", "200", "", "", "1", "1", "7", "7", "3", "", "", "", "", ""])
     for k in range(12):          # neoprene por unidade: 2 por pilar, 3 unidades
         linhas.append([str(9200 + k), "9999", f"P{k // 3 + 1}", "", "Neoprene", "NP3", "2", "und", "", "", "", "", "", "", "1", "1", "2", "2", "3", "", "", "", "", ""])
+    # complementos.sql v3: cadastro completo do complemento
+    linhas[0] += ["Peso un (kg)", "Volume un", "Aço un (kg)", "Código auxiliar", "Código terceiro", "Revisão", "Na armação", "Na concretagem", "No acabamento"]
+    for l in linhas[1:]:
+        l += (["1,25", "", "", "NP-360", "FORN-77", "2", "0", "0", "1"] if l[5] == "NP3" else [""] * 9)
     corpo = "\n".join("\t".join(l) for l in linhas).encode("latin-1")
     r = cliente.post("/api/complementos", content=gzip.compress(corpo),
                      headers={"Authorization": "Bearer tk", "Content-Encoding": "gzip", "Content-Type": "text/tab-separated-values"})
     assert r.status_code == 200 and r.json()["tipos_total"] == ["LA"], r.text
     db.expire_all()
     assert db.get(ComplementoPeca, "9100").itens == {"LA": 1} and db.get(ComplementoPeca, "9200").itens == {"NP3": 2}
+    dn = db.get(ComplementoPeca, "9200").detalhes["NP3"]
+    assert dn["peso_un"] == 1.25 and dn["cod_aux"] == "NP-360" and dn["cod_terc"] == "FORN-77" and dn["rev"] == "2" and dn["etapa"] == "acabamento"
     assert db.get(ComplementoPeca, "9120").itens == {"LA": None} and db.get(ComplementoPeca, "9120").detalhes["LA"]["conferir"]
     assert "Plannix: 3 para as 3 unidades do tipo" in fch.descricao_item(db.get(ComplementoPeca, "9100").detalhes["LA"])
     assert fch.reaplicar_por_unidade(db) == ["LA"] and fch.reaplicar_por_unidade(db) == ["LA"]   # rodar de novo não divide de novo
@@ -2026,7 +2032,7 @@ def test_acessorios_estoque_e_baixa(cliente):
     assert ac.saldos(SessionLocal())[novo.id]["baixas"] == 20
     # todas as obras: projeto, aplicado e falta por obra e por item, saldo editável e Excel
     h = cliente.get("/acessorios/consolidado").text
-    assert "Total por item" in h and "Por obra" in h and "NP3" in h and "Exportar Excel" in h
+    assert "Total por item" in h and "Por obra" in h and "NP3" in h and "Exportar Excel" in h and "Nº detalhe" in h
     import io as _io
     from openpyxl import load_workbook
     x = cliente.get("/acessorios/consolidado/excel")

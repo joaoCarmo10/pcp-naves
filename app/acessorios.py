@@ -22,6 +22,8 @@ from . import ficha as fch
 from .models import Acessorio, ComplementoPeca, FichaFab, ItemProg, MovAcessorio, Obra, Peca
 
 FORA = {"Armação", "Aço", "Concreto", "Consolo"}   # consolo é concreto da própria peça, não vai para estoque
+# características do cadastro do complemento no Plannix (o que vier na ficha da peça)
+CARAC = ("tipo", "det", "a", "b", "c", "peso_un", "vol_un", "aco_un", "cod_aux", "cod_terc", "etapa", "rev")
 TIPOS = {"contagem": "Contagem", "entrada": "Entrada", "baixa": "Baixa", "ajuste": "Ajuste"}
 
 
@@ -50,8 +52,11 @@ def itens_da_peca(db: Session, p: Peca, c=None, d: dict | None = None, comp=Fals
                 un = x.get("un") or "un"
                 dt = dets.get(x["chave"]) or {}
                 dim, mat = str(dt.get("dim") or ""), str(dt.get("mat") or "")
+                car = {k: dt[k] for k in CARAC if dt.get(k) not in (None, "")}
+                if "peso_un" not in car and dt.get("peso") and q:      # import antigo: peso total do item na peça
+                    car["peso_un"] = round(float(dt["peso"]) / float(q), 3)
                 out.append({"chave": chave_item(fam, x["nome"], un, dim, mat), "familia": fam, "nome": fch.nome_item(x["nome"]), "un": un,
-                            "dim": dim, "mat": mat, "qtd": float(q), "desc": x.get("desc", "")})
+                            "dim": dim, "mat": mat, "qtd": float(q), "desc": x.get("desc", ""), "carac": car})
     return out
 
 
@@ -88,7 +93,9 @@ def por_obra(db: Session) -> dict:
             ro["pecas"] += 1
             ro["feitas"] += bool(p.fabricada)
         for it in its:
-            m = r.setdefault(it["chave"], {**{k: it[k] for k in ("familia", "nome", "un", "dim", "mat")}, "obras": {}})
+            m = r.setdefault(it["chave"], {**{k: it[k] for k in ("familia", "nome", "un", "dim", "mat")}, "obras": {}, "carac": {}})
+            for k, v in (it.get("carac") or {}).items():
+                m["carac"].setdefault(k, v)
             o = m["obras"].setdefault(nome_ob, {"projeto": 0.0, "feito": 0.0, "obra_id": p.obra_id, "pecas": {}})
             o["projeto"] += it["qtd"]
             pc = o["pecas"].setdefault(p.peca, {"por_un": it["qtd"], "n": 0, "feitas": 0, "q": 0.0, "qf": 0.0, "produto": p.produto or ""})

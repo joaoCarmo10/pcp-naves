@@ -8,6 +8,8 @@
 --   PPECAS             acabamento, concreto (fck de saque) e observação da peça
 -- {SIGLAS} é trocado pelo script pela lista das obras ativas no app.
 -- Versão 2 (30/11): também quantas listas, quantidade mínima/máxima por lista e unidades da peça. Conferir com o relatório de complementos do Plannix: complementos.bat.
+-- Versão 3 (10/12): todas as características do cadastro do complemento (peso e volume unitários, códigos auxiliar e de terceiro,
+--   aço, revisão e em que etapa é aplicado).
 SET NOCOUNT ON;
 SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
 
@@ -47,6 +49,15 @@ SELECT
     c.DIMENSAOB                          AS [Dim B],
     c.DIMENSAOC                          AS [Dim C],
     lc.PESO                              AS [Peso (kg)],
+    c.PESO                               AS [Peso un (kg)],
+    c.VOLUME                             AS [Volume un],
+    c.PESOTOTALACO                       AS [Aço un (kg)],
+    LTRIM(RTRIM(c.CODIGOAUXILIAR))       AS [Código auxiliar],
+    LTRIM(RTRIM(c.CODIGOTERCEIRO))       AS [Código terceiro],
+    c.REVISAO                            AS [Revisão],
+    c.ARMACAO                            AS [Na armação],
+    c.CONCRETAGEM                        AS [Na concretagem],
+    c.ACABAMENTO                         AS [No acabamento],
     lc.LINHAS                            AS [Linhas],
     lc.LISTAS                            AS [Listas],
     lc.QMIN                              AS [Qtd mín],

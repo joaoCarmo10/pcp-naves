@@ -1271,7 +1271,7 @@ def _acessorios_consolidado(db: Session) -> dict:
         proj = sum(o["projeto"] for o in m["obras"].values())
         feito = sum(o["feito"] for o in m["obras"].values())
         saldo = s_["saldo"] if s_ and s_["contagem"] else None
-        base = {"k": k, "id": a.id if a else None, **{c: m[c] for c in ("familia", "nome", "un", "dim", "mat")}}
+        base = {"k": k, "id": a.id if a else None, **{c: m[c] for c in ("familia", "nome", "un", "dim", "mat")}, "car": m.get("carac") or {}}
         itens.append({**base, "projeto": proj, "feito": feito, "falta": proj - feito, "saldo": saldo,
                       "contagem": s_["contagem"] if s_ else None, "n_obras": len(m["obras"]), "obras": "|" + "|".join(m["obras"]) + "|"})
         for ob, o in m["obras"].items():
@@ -1306,8 +1306,9 @@ def acessorios_consolidado_excel(db: Session = Depends(get_db)):
             c = ws.cell(row=linha, column=i, value=t)
             c.font, c.fill = Font(name="Arial", bold=True, color="FFFFFF"), azul
             c.alignment = Alignment(wrap_text=True, vertical="center")
+        from openpyxl.utils import get_column_letter
         for i, w in enumerate(larg, 1):
-            ws.column_dimensions[chr(64 + i)].width = w
+            ws.column_dimensions[get_column_letter(i)].width = w
         ws.freeze_panes = f"A{linha + 1}"      # texto: não cria a célula (senão o append pula uma linha)
 
     # 1) por obra: blocos com subtotal
@@ -1315,12 +1316,17 @@ def acessorios_consolidado_excel(db: Session = Depends(get_db)):
     ws.title = "Por obra"
     ws["A1"], ws["A2"] = "Acessórios por obra · aplicado e falta aplicar", f"Obras ativas. Aplicado = nas peças fabricadas. Gerado em {datetime.now(plannix.BAHIA):%d/%m/%Y %H:%M}."
     ws["A1"].font, ws["A2"].font = Font(name="Arial", bold=True, size=13), f
-    cab(ws, 4, ["Obra", "Família", "Acessório", "Medidas", "Material", "Un.", "Projeto", "Aplicado", "Falta aplicar"], (30, 20, 22, 18, 14, 6, 11, 11, 12))
+    CAR = [("Nº detalhe", "det", 11), ("Dim A (mm)", "a", 9), ("Dim B (mm)", "b", 9), ("Dim C (mm)", "c", 9), ("Peso un (kg)", "peso_un", 10),
+           ("Volume un", "vol_un", 9), ("Aço un (kg)", "aco_un", 9), ("Código auxiliar", "cod_aux", 13), ("Código terceiro", "cod_terc", 13),
+           ("Aplicado na", "etapa", 14), ("Revisão", "rev", 8)]
+    car = lambda x: [x["car"].get(k) for _, k, _ in CAR]
+    cab(ws, 4, ["Obra", "Família", "Acessório", "Medidas", "Material", "Un.", "Projeto", "Aplicado", "Falta aplicar"] + [c[0] for c in CAR],
+        (30, 20, 22, 18, 14, 6, 11, 11, 12) + tuple(c[2] for c in CAR))
     lin, subt = 5, []
     for o in r["obras"]:
         ini = lin
         for x in o["itens"]:
-            ws.append([o["nome"], x["familia"], x["nome"], x["dim"], x["mat"], x["un"], x["projeto"], x["feito"], f"=G{lin}-H{lin}"])
+            ws.append([o["nome"], x["familia"], x["nome"], x["dim"], x["mat"], x["un"], x["projeto"], x["feito"], f"=G{lin}-H{lin}"] + car(x))
             lin += 1
         ws.append([f"Total {o['nome']}", None, None, None, None, None, f"=SUM(G{ini}:G{lin - 1})", f"=SUM(H{ini}:H{lin - 1})", f"=SUM(I{ini}:I{lin - 1})"])
         subt.append(lin)
@@ -1330,18 +1336,18 @@ def acessorios_consolidado_excel(db: Session = Depends(get_db)):
             c.font = fb if c.row in subt else f
             if c.row in subt:
                 c.fill = cinza
-            if c.column >= 7:
+            if 7 <= c.column <= 9:
                 c.number_format = num
     # 2) total por item com saldo
     w2 = wb.create_sheet("Total por item")
-    cab(w2, 1, ["Família", "Acessório", "Medidas", "Material", "Un.", "Obras", "Projeto", "Aplicado", "Falta aplicar", "Saldo atual", "Saldo − falta"],
-        (20, 22, 18, 14, 6, 7, 11, 11, 12, 11, 12))
+    cab(w2, 1, ["Família", "Acessório", "Medidas", "Material", "Un.", "Obras", "Projeto", "Aplicado", "Falta aplicar", "Saldo atual", "Saldo − falta"]
+        + [c[0] for c in CAR], (20, 22, 18, 14, 6, 7, 11, 11, 12, 11, 12) + tuple(c[2] for c in CAR))
     for i, x in enumerate(r["itens"], 2):
         w2.append([x["familia"], x["nome"], x["dim"], x["mat"], x["un"], x["n_obras"], x["projeto"], x["feito"], f"=G{i}-H{i}", x["saldo"],
-                   f'=IF(J{i}="","",J{i}-I{i})'])
+                   f'=IF(J{i}="","",J{i}-I{i})'] + car(x))
         for c in w2[i]:
             c.font = f
-            if c.column >= 7:
+            if 7 <= c.column <= 11:
                 c.number_format = num
     n = len(r["itens"]) + 1
     w2.cell(row=n + 2, column=1, value="Saldo atual: última contagem + entradas − baixas lançadas no app; vazio = sem contagem.").font = Font(name="Arial", italic=True)

@@ -108,6 +108,11 @@ def _f(v):
         return None
 
 
+def _txt(v) -> str:
+    t = str(v if v is not None else "").strip()
+    return "" if t in ("-", "None", "nan", "NULL") else t[:60]
+
+
 def importar_banco(db: Session, conteudo: bytes) -> dict:
     """Complementos lidos direto do banco do Plannix pelo notebook (complementos.sql): uma linha por peça física e
     complemento. Guarda por código os itens (sigla: quantidade), o tipo oficial do Plannix e o detalhe de cada item, e
@@ -142,7 +147,13 @@ def importar_banco(db: Session, conteudo: bytes) -> dict:
             "dim": " x ".join(f"{d:g}".replace(".", ",") for d in dims), "peso": _f(r.get("Peso (kg)")),
             # como o Plannix guardou a quantidade: nº de linhas/listas, menor e maior quantidade por lista, unidades da peça
             "linhas": int(_f(r.get("Linhas")) or 0), "listas": int(_f(r.get("Listas")) or 0),
-            "qmin": _f(r.get("Qtd mín")), "qmax": _f(r.get("Qtd máx")), "unid": int(_f(r.get("Unidades")) or 0)}.items() if v}
+            "qmin": _f(r.get("Qtd mín")), "qmax": _f(r.get("Qtd máx")), "unid": int(_f(r.get("Unidades")) or 0),
+            # cadastro do complemento (complementos.sql v3)
+            "a": _f(r.get("Dim A")), "b": _f(r.get("Dim B")), "c": _f(r.get("Dim C")),
+            "peso_un": _f(r.get("Peso un (kg)")), "vol_un": _f(r.get("Volume un")), "aco_un": _f(r.get("Aço un (kg)")),
+            "cod_aux": _txt(r.get("Código auxiliar")), "cod_terc": _txt(r.get("Código terceiro")), "rev": _txt(r.get("Revisão")),
+            "etapa": ", ".join(n for n, col in (("armação", "Na armação"), ("concretagem", "Na concretagem"), ("acabamento", "No acabamento"))
+                               if _f(r.get(col)))}.items() if v}
     tipos_total = por_unidade(db, g)
     atuais = {c.codigo: c for c in db.scalars(select(ComplementoPeca).where(ComplementoPeca.codigo.in_(list(g) or [""])))}
     agora = datetime.now()
