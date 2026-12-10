@@ -361,7 +361,7 @@ def neoprene(db: Session, hoje: date) -> dict:
                 x[orig] += it["qtd"] * n
                 x["obras"][p.obra.nome if p.obra else ""] += it["qtd"] * n
                 pecas_com[orig].add(p.codigo)
-    grupos: dict[float, dict] = {}
+    grupos: dict[tuple, dict] = {}
     sem_medida = []
     for x in sorted(itens.values(), key=lambda x: (-(x["expedir"] + x["planejado"]), x["nome"])):
         x["total"] = x["expedir"] + x["planejado"]
@@ -371,7 +371,9 @@ def neoprene(db: Session, hoje: date) -> dict:
             sem_medida.append(x)
             continue
         esp, a, b = m
-        g = grupos.setdefault(esp, {"esp": esp, "itens": [], "rets": [], "rets_plan": [], "pecas": 0, "area": 0.0})
+        mt = _limpo(x["mat"])
+        cl = mt.title() if "SHORE" in mt else "Elastômero"      # neoprene com dureza própria não sai da mesma placa
+        g = grupos.setdefault((esp, cl), {"esp": esp, "mat": cl, "itens": [], "rets": [], "rets_plan": [], "pecas": 0, "area": 0.0})
         x["area_un"] = a * b / 1e6
         g["itens"].append(x)
         q = int(round(x["total"]))

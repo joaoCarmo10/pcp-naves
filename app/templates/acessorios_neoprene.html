@@ -4,17 +4,17 @@
 {% include "_acessorios_nav.html" %}
 <p class="meta" style="max-width:1000px">Neoprene/elastômero das <b>peças a expedir</b> (fabricadas e ainda não expedidas nas obras ativas: {{ r.n_expedir }} com neoprene)
   e das <b>planejadas</b> no plano oficial e ainda não fabricadas, incluindo atrasadas de até 2 semanas ({{ r.n_planejado }} com neoprene{% if r.plano %}, {{ r.plano }}{% endif %}).
-  Placas de 1 m² (1.000 × 1.000 mm), por espessura, com os recortes encaixados girando as peças e 5 mm entre cortes.</p>
+  Placas de 1 m² (1.000 × 1.000 mm), por material e espessura, com os recortes encaixados girando as peças e 5 mm entre cortes.</p>
 <div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 16px">
 {% for g in r.grupos %}
-  <div class="ac-card" style="min-width:200px"><div class="meta">Espessura {{ fmt(g.esp) }} mm</div>
+  <div class="ac-card" style="min-width:200px"><div class="meta">{{ g.mat }} · {{ fmt(g.esp) }} mm</div>
     <div style="font-size:26px;font-weight:600">{{ g.placas }} placa{{ "s" if g.placas != 1 }}</div>
     <div class="meta">{{ g.pecas }} peças · {{ "%.2f"|format(g.area)|replace(".", ",") }} m² líquidos</div>
     <div class="meta">só planejado: {{ g.placas_plan }}</div></div>
 {% else %}<p>Nenhuma peça a expedir ou planejada com neoprene.</p>{% endfor %}
 </div>
 {% for g in r.grupos %}
-<h3 style="margin:14px 0 6px">{{ fmt(g.esp) }} mm</h3>
+<h3 style="margin:14px 0 6px">{{ g.mat }} · {{ fmt(g.esp) }} mm</h3>
 <table class="ac-tab" style="max-width:1000px"><thead><tr><th>Item</th><th>Medidas · material</th><th class="n">A expedir</th><th class="n">Planejado</th><th class="n">Total</th><th class="n">m² por un</th><th class="n">m² total</th><th>Obras</th></tr></thead><tbody>
 {% for x in g["itens"] %}<tr><td>{{ x.nome }}</td><td>{{ x.dim }}{% if x.mat %} · <span class="meta">{{ x.mat }}</span>{% endif %}</td>
   <td class="n">{{ fmt(x.expedir) if x.expedir else "–" }}</td><td class="n">{{ fmt(x.planejado) if x.planejado else "–" }}</td><td class="n"><b>{{ fmt(x.total) }}</b></td>

@@ -2026,7 +2026,7 @@ def test_acessorios_estoque_e_baixa(cliente):
     assert ac.saldos(SessionLocal())[novo.id]["baixas"] == 20
     # placas de neoprene: peça planejada com 2 NP3 de 100 x 50 x 10 -> 1 placa de 10 mm
     h = cliente.get("/acessorios/neoprene").text
-    assert "Placas de neoprene" in h and "Espessura 10 mm" in h and "100 x 50 x 10" in h
+    assert "Placas de neoprene" in h and "Elastômero · 10 mm" in h and "100 x 50 x 10" in h
     r = ac.neoprene(SessionLocal(), hoje)
     g = r["grupos"][0]
     assert g["esp"] == 10 and g["placas"] == 1 and g["pecas"] >= 2
