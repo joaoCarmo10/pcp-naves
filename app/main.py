@@ -1190,7 +1190,8 @@ async def acessorios_contagem(request: Request, db: Session = Depends(get_db)):
         n += 1
     db.commit()
     _flash(request, f"Contagem salva: {n} item(ns){f', {difs} com diferença do esperado' if difs else ''}." if n else "Nenhum item contado.")
-    return RedirectResponse("/acessorios/estoque", status_code=303)
+    volta = str(f.get("volta", ""))
+    return RedirectResponse(volta if volta.startswith("/acessorios") else "/acessorios/estoque", status_code=303)
 
 
 @app.post("/acessorios/novo")
@@ -1253,6 +1254,101 @@ def _acessorios_obra(db: Session, obra: str) -> dict:
         cards.append({"nome": n, "pecas": r["pecas"], "feitas": r["feitas"], "itens": len(r["itens"]),
                       "prog": sum(1 for k in r["itens"] if nc["esta"].get(k, {}).get("obras", {}).get(n) or nc["prox"].get(k, {}).get("obras", {}).get(n))})
     return {"cards": cards, "sel": sel, "linhas": linhas, "nc": nc, "resumo": po["obras"].get(sel)}
+
+
+def _acessorios_consolidado(db: Session) -> dict:
+    """Todas as obras ativas: por obra e por item, projeto (peças do projeto), aplicado (nas peças fabricadas) e falta
+    aplicar; no total por item, o saldo atual da fábrica (última contagem + entradas − baixas)."""
+    from . import acessorios as ac
+    po = ac.por_obra(db)
+    cat = ac.garantir(db, po["itens"])
+    sal = ac.saldos(db)
+    ordem = lambda k: (po["itens"][k]["familia"], fch_chave_nat(po["itens"][k]["nome"]), po["itens"][k]["dim"])
+    itens, obras = [], {}
+    for k in sorted(po["itens"], key=ordem):
+        m, a = po["itens"][k], cat.get(k)
+        s_ = sal.get(a.id) if a else None
+        proj = sum(o["projeto"] for o in m["obras"].values())
+        feito = sum(o["feito"] for o in m["obras"].values())
+        saldo = s_["saldo"] if s_ and s_["contagem"] else None
+        base = {"k": k, "id": a.id if a else None, **{c: m[c] for c in ("familia", "nome", "un", "dim", "mat")}}
+        itens.append({**base, "projeto": proj, "feito": feito, "falta": proj - feito, "saldo": saldo,
+                      "contagem": s_["contagem"] if s_ else None, "n_obras": len(m["obras"]), "obras": "|" + "|".join(m["obras"]) + "|"})
+        for ob, o in m["obras"].items():
+            obras.setdefault(ob, []).append({**base, "projeto": o["projeto"], "feito": o["feito"], "falta": o["projeto"] - o["feito"]})
+    obras = [{"pecas": po["obras"].get(n, {}).get("pecas", 0), "feitas": po["obras"].get(n, {}).get("feitas", 0), "nome": n, "itens": obras[n],
+              "projeto": sum(x["projeto"] for x in obras[n]), "feito": sum(x["feito"] for x in obras[n]), "falta": sum(x["falta"] for x in obras[n])}
+             for n in sorted(obras)]
+    return {"itens": itens, "obras": obras}
+
+
+@app.get("/acessorios/consolidado", response_class=HTMLResponse)
+def acessorios_consolidado(request: Request, db: Session = Depends(get_db)):
+    from . import acessorios as ac
+    r = _acessorios_consolidado(db)
+    return tpl.TemplateResponse(request, "acessorios_consolidado.html", {**r, "fmt": ac.fmt, "aba": "consolidado", "base": ultima_base(db),
+                                                                         "flash": request.session.pop("flash", None), "pode": request.state.nivel_pagina >= 2,
+                                                                         "familias": sorted({x["familia"] for x in r["itens"]})})
+
+
+@app.get("/acessorios/consolidado/excel")
+def acessorios_consolidado_excel(db: Session = Depends(get_db)):
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    r = _acessorios_consolidado(db)
+    wb = Workbook()
+    f, fb = Font(name="Arial"), Font(name="Arial", bold=True)
+    azul, cinza = PatternFill("solid", fgColor="1F3A5F"), PatternFill("solid", fgColor="E8EDF3")
+    num = "#,##0.##;-#,##0.##;-"
+
+    def cab(ws, linha, cols, larg):
+        for i, t in enumerate(cols, 1):
+            c = ws.cell(row=linha, column=i, value=t)
+            c.font, c.fill = Font(name="Arial", bold=True, color="FFFFFF"), azul
+            c.alignment = Alignment(wrap_text=True, vertical="center")
+        for i, w in enumerate(larg, 1):
+            ws.column_dimensions[chr(64 + i)].width = w
+        ws.freeze_panes = f"A{linha + 1}"      # texto: não cria a célula (senão o append pula uma linha)
+
+    # 1) por obra: blocos com subtotal
+    ws = wb.active
+    ws.title = "Por obra"
+    ws["A1"], ws["A2"] = "Acessórios por obra · aplicado e falta aplicar", f"Obras ativas. Aplicado = nas peças fabricadas. Gerado em {datetime.now(plannix.BAHIA):%d/%m/%Y %H:%M}."
+    ws["A1"].font, ws["A2"].font = Font(name="Arial", bold=True, size=13), f
+    cab(ws, 4, ["Obra", "Família", "Acessório", "Medidas", "Material", "Un.", "Projeto", "Aplicado", "Falta aplicar"], (30, 20, 22, 18, 14, 6, 11, 11, 12))
+    lin, subt = 5, []
+    for o in r["obras"]:
+        ini = lin
+        for x in o["itens"]:
+            ws.append([o["nome"], x["familia"], x["nome"], x["dim"], x["mat"], x["un"], x["projeto"], x["feito"], f"=G{lin}-H{lin}"])
+            lin += 1
+        ws.append([f"Total {o['nome']}", None, None, None, None, None, f"=SUM(G{ini}:G{lin - 1})", f"=SUM(H{ini}:H{lin - 1})", f"=SUM(I{ini}:I{lin - 1})"])
+        subt.append(lin)
+        lin += 1
+    for row in ws.iter_rows(min_row=5, max_row=lin - 1):
+        for c in row:
+            c.font = fb if c.row in subt else f
+            if c.row in subt:
+                c.fill = cinza
+            if c.column >= 7:
+                c.number_format = num
+    # 2) total por item com saldo
+    w2 = wb.create_sheet("Total por item")
+    cab(w2, 1, ["Família", "Acessório", "Medidas", "Material", "Un.", "Obras", "Projeto", "Aplicado", "Falta aplicar", "Saldo atual", "Saldo − falta"],
+        (20, 22, 18, 14, 6, 7, 11, 11, 12, 11, 12))
+    for i, x in enumerate(r["itens"], 2):
+        w2.append([x["familia"], x["nome"], x["dim"], x["mat"], x["un"], x["n_obras"], x["projeto"], x["feito"], f"=G{i}-H{i}", x["saldo"],
+                   f'=IF(J{i}="","",J{i}-I{i})'])
+        for c in w2[i]:
+            c.font = f
+            if c.column >= 7:
+                c.number_format = num
+    n = len(r["itens"]) + 1
+    w2.cell(row=n + 2, column=1, value="Saldo atual: última contagem + entradas − baixas lançadas no app; vazio = sem contagem.").font = Font(name="Arial", italic=True)
+    b = io.BytesIO()
+    wb.save(b)
+    return Response(b.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="acessorios_por_obra_{date.today():%Y-%m-%d}.xlsx"'})
 
 
 @app.get("/acessorios/neoprene", response_class=HTMLResponse)

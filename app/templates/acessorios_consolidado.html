@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block titulo %}Acessórios de todas as obras | PCP Naves{% endblock %}
+{% block corpo %}
+{% include "_acessorios_nav.html" %}
+<style>
+  .co-bar{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:0 0 10px;max-width:1240px}
+  .co-bar label{display:flex;flex-direction:column;font-size:12px;color:var(--suave);gap:2px}
+  .co-tabs{display:flex;gap:6px;margin:0 0 8px}
+  .co-tabs button{padding:5px 12px;border:1px solid var(--linha);border-radius:8px;background:#fff;cursor:pointer;font-size:13px}
+  .co-tabs button.on{background:#1f3a5f;color:#fff;border-color:#1f3a5f}
+  .co-tab{width:100%;max-width:1240px;border-collapse:collapse;font-size:13px}
+  .co-tab th{position:sticky;top:0;background:#f7f8fa;z-index:1;font-size:11px;color:var(--suave);font-weight:600;text-align:right;padding:7px 8px;border-bottom:1px solid var(--linha)}
+  .co-tab th.l,.co-tab td.l{text-align:left}
+  .co-tab td{padding:6px 8px;border-bottom:1px solid #eef0f3;text-align:right;font-variant-numeric:tabular-nums}
+  .co-grp td{background:#fafbfc;font-weight:600;color:#1f3a5f;text-align:left}
+  .co-sub td{background:#f2f5fa;font-weight:600}
+  .co-tab input{width:80px;text-align:right}
+  .neg{color:#b3261e;font-weight:600}.z{color:#b4b2a9}
+</style>
+<div class="co-bar">
+  <label>Família<select id="fFam"><option value="">Todas</option>{% for f in familias %}<option>{{ f }}</option>{% endfor %}</select></label>
+  <label>Obra<select id="fObra"><option value="">Todas</option>{% for o in obras %}<option>{{ o.nome }}</option>{% endfor %}</select></label>
+  <label>Busca<input id="fBusca" placeholder="sigla ou medida"></label>
+  <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="fFalta" style="width:auto"> só com falta aplicar</label>
+  <a class="btn sec" href="/acessorios/consolidado/excel" style="margin-left:auto">Exportar Excel</a>
+</div>
+<p class="meta" style="max-width:1240px;margin:0 0 8px">Obras ativas. <b>Projeto</b>: total das peças do projeto. <b>Aplicado</b>: nas peças já fabricadas. <b>Falta aplicar</b>: projeto − aplicado.
+  <b>Saldo atual</b>: geral da fábrica (última contagem + entradas − baixas); digite o contado e salve para atualizar. <b>Saldo − falta</b> negativo = vai faltar para terminar as obras.</p>
+<div class="co-tabs"><button type="button" data-v="item" class="on">Total por item (com saldo)</button><button type="button" data-v="obra">Por obra</button></div>
+
+<form method="post" action="/acessorios/contagem" id="vItem">
+  <input type="hidden" name="volta" value="/acessorios/consolidado">
+  <table class="co-tab"><thead><tr><th class="l">Acessório</th><th class="l">Medidas · material</th><th>Obras</th><th>Projeto</th><th>Aplicado</th><th>Falta aplicar</th><th>Saldo atual</th>{% if pode %}<th>Contado agora</th>{% endif %}<th>Saldo − falta</th></tr></thead>
+  <tbody>
+  {% set ns = namespace(f="") %}
+  {% for x in itens %}
+    {% if x.familia != ns.f %}{% set ns.f = x.familia %}<tr class="co-grp" data-fam="{{ x.familia }}"><td colspan="{{ 9 if pode else 8 }}">{{ x.familia }}</td></tr>{% endif %}
+    {% set sf = (x.saldo - x.falta) if x.saldo is not none else none %}
+    <tr class="co-l" data-fam="{{ x.familia }}" data-obras="{{ x.obras }}" data-txt="{{ (x.nome ~ ' ' ~ x.dim ~ ' ' ~ x.mat)|lower }}" data-falta="{{ 1 if x.falta > 0 else 0 }}">
+      <td class="l">{% if x.id %}<a href="/acessorios/item/{{ x.id }}">{{ x.nome }}</a>{% else %}{{ x.nome }}{% endif %} <span class="meta">{{ x.un }}</span></td>
+      <td class="l">{{ x.dim }}{% if x.mat %} · <span class="meta">{{ x.mat }}</span>{% endif %}</td>
+      <td>{{ x.n_obras }}</td><td>{{ fmt(x.projeto) }}</td><td>{{ fmt(x.feito) if x.feito else "–" }}</td><td><b>{{ fmt(x.falta) if x.falta else "–" }}</b></td>
+      <td>{% if x.saldo is not none %}{{ fmt(x.saldo) }}{% else %}<span class="z">sem contagem</span>{% endif %}</td>
+      {% if pode %}<td>{% if x.id %}<input name="c_{{ x.id }}" inputmode="decimal" aria-label="Contado {{ x.nome }}">{% endif %}</td>{% endif %}
+      <td class="{{ 'neg' if sf is not none and sf < 0 }}">{{ fmt(sf) if sf is not none else "–" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody></table>
+  {% if pode %}<div style="margin:10px 0"><button type="submit">Salvar saldos contados</button> <span class="meta">Só os itens preenchidos; o valor digitado vira o saldo a partir de agora.</span></div>{% endif %}
+</form>
+
+<div id="vObra" hidden>
+  <table class="co-tab"><thead><tr><th class="l">Acessório</th><th class="l">Medidas · material</th><th>Projeto</th><th>Aplicado</th><th>Falta aplicar</th></tr></thead>
+  <tbody>
+  {% for o in obras %}
+    <tr class="co-grp" data-obra="{{ o.nome }}"><td colspan="5">{{ o.nome }} <span class="meta">· {{ o.feitas or 0 }} de {{ o.pecas or 0 }} peças fabricadas</span></td></tr>
+    {% for x in o["itens"] %}
+    <tr class="co-l" data-obra="{{ o.nome }}" data-fam="{{ x.familia }}" data-txt="{{ (x.nome ~ ' ' ~ x.dim ~ ' ' ~ x.mat)|lower }}" data-falta="{{ 1 if x.falta > 0 else 0 }}">
+      <td class="l">{{ x.nome }} <span class="meta">{{ x.un }} · {{ x.familia }}</span></td><td class="l">{{ x.dim }}{% if x.mat %} · <span class="meta">{{ x.mat }}</span>{% endif %}</td>
+      <td>{{ fmt(x.projeto) }}</td><td>{{ fmt(x.feito) if x.feito else "–" }}</td><td><b>{{ fmt(x.falta) if x.falta else "–" }}</b></td></tr>
+    {% endfor %}
+    <tr class="co-sub" data-obra="{{ o.nome }}"><td class="l" colspan="2">Total {{ o.nome }}</td><td>{{ fmt(o.projeto) }}</td><td>{{ fmt(o.feito) }}</td><td>{{ fmt(o.falta) }}</td></tr>
+  {% endfor %}
+  </tbody></table>
+</div>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let vista = "item";
+  function filtra() {
+    const fam = $("fFam").value, ob = $("fObra").value, q = $("fBusca").value.trim().toLowerCase(), fa = $("fFalta").checked;
+    for (const tr of document.querySelectorAll(".co-l")) {
+      tr.hidden = (fam && tr.dataset.fam !== fam) || (ob && ((tr.dataset.obra && tr.dataset.obra !== ob) || (tr.dataset.obras && !tr.dataset.obras.includes("|" + ob + "|")))) || (q && !tr.dataset.txt.includes(q)) || (fa && tr.dataset.falta !== "1");
+    }
+    for (const tr of document.querySelectorAll("#vItem .co-grp")) {
+      let n = tr.nextElementSibling, vis = false;
+      while (n && !n.classList.contains("co-grp")) { if (!n.hidden) vis = true; n = n.nextElementSibling; }
+      tr.hidden = !vis;
+    }
+    for (const tr of document.querySelectorAll("#vObra .co-grp, #vObra .co-sub")) {
+      const o = tr.dataset.obra;
+      tr.hidden = (ob && o !== ob) || ![...document.querySelectorAll(`#vObra .co-l`)].some(l => l.dataset.obra === o && !l.hidden);
+    }
+  }
+  for (const b of document.querySelectorAll(".co-tabs button")) b.addEventListener("click", () => {
+    vista = b.dataset.v;
+    for (const x of document.querySelectorAll(".co-tabs button")) x.classList.toggle("on", x === b);
+    $("vItem").hidden = vista !== "item"; $("vObra").hidden = vista !== "obra";
+  });
+  for (const id of ["fFam", "fObra", "fFalta"]) $(id).addEventListener("change", filtra);
+  $("fBusca").addEventListener("input", filtra);
+})();
+</script>
+{% endblock %}

@@ -2024,6 +2024,20 @@ def test_acessorios_estoque_e_baixa(cliente):
     assert novo.dim == "3 cm"
     cliente.post("/acessorios/avulsa", data={"acessorio_id": novo.id, "qtd": "20", "obra": "reposição"})
     assert ac.saldos(SessionLocal())[novo.id]["baixas"] == 20
+    # todas as obras: projeto, aplicado e falta por obra e por item, saldo editável e Excel
+    h = cliente.get("/acessorios/consolidado").text
+    assert "Total por item" in h and "Por obra" in h and "NP3" in h and "Exportar Excel" in h
+    import io as _io
+    from openpyxl import load_workbook
+    x = cliente.get("/acessorios/consolidado/excel")
+    wb = load_workbook(_io.BytesIO(x.content))
+    assert wb.sheetnames == ["Por obra", "Total por item"] and wb["Por obra"]["A4"].value == "Obra"
+    assert any(str(c.value).startswith("Total ") for c in wb["Por obra"]["A"])
+    assert wb["Por obra"]["A5"].value and wb["Por obra"]["I5"].value == "=G5-H5" and wb["Total por item"]["I2"].value == "=G2-H2"
+    np3 = db.scalars(select(Acessorio).where(Acessorio.nome == "NP3")).first()
+    r = cliente.post("/acessorios/contagem", data={f"c_{np3.id}": "50", "volta": "/acessorios/consolidado"}, follow_redirects=False)
+    assert r.headers["location"] == "/acessorios/consolidado"
+    assert ac.saldos(SessionLocal())[np3.id]["saldo"] == 50
     # placas de neoprene: peça planejada com 2 NP3 de 100 x 50 x 10 -> 1 placa de 10 mm
     h = cliente.get("/acessorios/neoprene").text
     assert "Placas de neoprene" in h and "Elastômero · 10 mm" in h and "100 x 50 x 10" in h
