@@ -2157,11 +2157,13 @@ def test_enquadramento_do_card(cliente):
     assert cliente.post("/planejar/enquadrar", json={"mini": f"c/{cs[0]}", "rect": [0.5, 0.5, 0.505, 0.9], "escopo": "peca"}).status_code == 400
 
 
-def test_rdf_producao_fechamento_e_email(cliente):
+def test_rdf_producao_fechamento_e_email(cliente, monkeypatch):
     """RDF: programa de referência (revisão do início do turno), cadeia pelos bips, causa sugerida, peça idêntica,
     fora do programa, causa gravada nas duas revisões, fechamento com retrato, PDF e e-mail; armação, qualidade e painel."""
     import base64, gzip, hashlib, json
     from datetime import date, datetime
+    from app import rdf as _rdf
+    monkeypatch.setattr(_rdf, "hoje_prod", lambda: date(2026, 11, 28))     # dados do teste são de nov/26: fixa o "hoje"
     from sqlalchemy import select
     from app.db import SessionLocal
     from app.models import Apontamento, Config, ItemProg, Obra, Peca, RDFDia, RevisaoProg
@@ -2452,6 +2454,8 @@ def test_estoque_materiais_plannix(cliente):
     assert pv["pecas"] == 1 and pv["sem_codigo"] == 3
     assert sum(l[4] for l in pv["linhas"] if l[0] == i) == 120.5 and {l[2] for l in pv["linhas"]} == {"SMF"}
     assert "Previsto pelo planejamento" in cliente.get("/estoque").text
+    ra = res["realizar"]
+    assert "A realizar (obras ativas)" in cliente.get("/estoque").text and "linhas" in ra
     r = cliente.post("/estoque/contagem", data={"data": "2026-11-14", "un": "t", "nome_0": "CA-50 Ø10,0", "kg_0": "70,5",
                                                 "nome_1": "CA-60 Ø5,0", "kg_1": ""}, follow_redirects=True)
     assert "Contagem de 14/11/2026 salva: 1 materiais" in r.text

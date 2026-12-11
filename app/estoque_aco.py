@@ -266,13 +266,17 @@ def resumo(db: Session) -> dict | None:
     # ajuste que foi a 1a entrada do material (nada antes): aí o ajuste é a própria contagem
     ajuste_eh_contagem = sorted(i for i, a in ajuste.items() if inicio.get(i) == a[0])
     try:
+        realizar = a_realizar(db, idx)
+    except Exception as e:
+        realizar = {"linhas": [], "erro": str(e)[:200]}
+    try:
         prev = previsto(db, lista, idx)
     except Exception as e:      # planejamento estranho não derruba a tela de estoque
         prev = {"linhas": [], "ate": "", "erro": str(e)[:200]}
     ordem = sorted(range(len(lista)), key=lambda i: _ordem(*lista[i]))
     nomes = {r.get("Obra"): r.get("Nome obra") for r in por["SAIDA"] if r.get("Obra") and r.get("Nome obra")}
     return {"mats": lista, "ordem": ordem, "entradas": entradas, "movs": movs, "saidas": saidas, "inicio": {**sem_ent, **inicio}, "sem_entrada": sorted(sem_ent), "ajuste": ajuste,
-            "previsto": prev, "contagem": {"data": cont.get("data", ""), "quem": cont.get("quem", ""), "kg": cont_idx}, "aj_cont": ajuste_eh_contagem,
+            "previsto": prev, "realizar": realizar, "contagem": {"data": cont.get("data", ""), "quem": cont.get("quem", ""), "kg": cont_idx}, "aj_cont": ajuste_eh_contagem,
             "saldo": {i: [d.strftime("%Y-%m-%d"), v] for i, (d, v) in saldo.items()}, "minmax": minmax,
             "obras": nomes, "diag": diag, "hoje": datetime.now().strftime("%Y-%m")}
 
@@ -330,3 +334,42 @@ def previsto(db: Session, mats: list, idx_de) -> dict:
             x[1].add(i.codigo)
     linhas = [[k[0], k[1], k[2], k[3], round(v[0], 2), len(v[1])] for k, v in agg.items()]
     return {"linhas": linhas, "ate": ate, "sem_aco": sem_aco, "sem_codigo": sem_cod, "pecas": n, "revisao": rev.nome, "desde": corte.strftime("%Y-%m-%d")}
+
+
+def a_realizar(db: Session, idx_de) -> dict:
+    """Aço de todas as peças das obras ativas que ainda não passaram no corte e dobra (nem foram fabricadas): é o aço
+    que ainda vai sair do estoque para terminar as obras. Por material e obra, com kg e peças."""
+    from sqlalchemy import select
+    from .models import AcoPeca, EtapaBip, Obra, Peca
+    obras = {o.id: o for o in db.scalars(select(Obra).where(Obra.ativa.is_(True)))}
+    pecas = list(db.scalars(select(Peca).where(Peca.obra_id.in_(list(obras) or [0]), Peca.fabricada.is_not(True),
+                                               Peca.hora_corte_dobra.is_(None))))
+    cods = [p.codigo for p in pecas]
+    cortadas: set = set()
+    aco: dict = {}
+    for i in range(0, len(cods), 900):
+        bloco = cods[i:i + 900]
+        cortadas |= set(db.scalars(select(EtapaBip.codigo).where(EtapaBip.codigo.in_(bloco), EtapaBip.etapa == "CORTEDOBRA")))
+        aco.update({a.codigo: a for a in db.scalars(select(AcoPeca).where(AcoPeca.codigo.in_(bloco)))})
+    agg: dict[tuple, list] = {}
+    sem = defaultdict(int)
+    n = 0
+    for p in pecas:
+        if p.codigo in cortadas:
+            continue
+        a = aco.get(p.codigo)
+        ob = (a.sigla if a and a.sigla else "") or (obras[p.obra_id].sigla if obras.get(p.obra_id) else "") or ""
+        if not a or not a.itens:
+            sem[obras[p.obra_id].nome if obras.get(p.obra_id) else "?"] += 1
+            continue
+        n += 1
+        for it in a.itens:
+            kg = _f(it.get("kg"))
+            m = _aco(it.get("tipo"), it.get("bitola")) if kg else None
+            if not m:
+                continue
+            x = agg.setdefault((idx_de(m), ob), [0.0, set()])
+            x[0] += kg
+            x[1].add(p.codigo)
+    return {"linhas": [[k[0], k[1], round(v[0], 2), len(v[1])] for k, v in agg.items()], "pecas": n, "sem_aco": dict(sem),
+            "obras": sorted(o.nome for o in obras.values())}
