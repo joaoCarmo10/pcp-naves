@@ -2547,6 +2547,37 @@ def planejar_exportar(rev: int, de: str, ate: str = "", db: Session = Depends(ge
                     headers={"Content-Disposition": f'attachment; filename="{nome}"'})
 
 
+@app.get("/planejar/plannix")
+def planejar_plannix(rev: int, de: str, ate: str = "", db: Session = Depends(get_db)):
+    """Programação do período no modelo de importação do Plannix (uma aba, cabeçalho na linha 1)."""
+    from . import planilha_prog
+    r = db.get(RevisaoProg, rev) or _404()
+    ini, fim = _data(de) or date.today(), _data(ate)
+    conteudo, _, _ = planilha_prog.gerar_upload(db, r, ini, fim)
+    nome = f"INTEGRACAO_PROGRAMACAO_FABRICA_{ini:%d-%m}_a_{(fim or r.fim or ini):%d-%m}.xlsx"
+    return Response(conteudo, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
+@app.get("/formas/subformas", response_class=HTMLResponse)
+def formas_subformas(request: Request, db: Session = Depends(get_db)):
+    from . import subformas as sf
+    linhas = sf.tabela(db)
+    return tpl.TemplateResponse(request, "subformas.html", {"linhas": linhas, "todas": sf.aprendidas(db)["todas"],
+                                                            "flash": request.session.pop("flash", None), "pode": request.state.nivel_pagina >= 2})
+
+
+@app.post("/formas/subformas/salvar")
+async def formas_subformas_gravar(request: Request, db: Session = Depends(get_db)):
+    from . import subformas as sf
+    f = await request.form()
+    mapa = {k[3:]: str(v) for k, v in f.multi_items() if k.startswith("sf_")}
+    sf.gravar(db, mapa)
+    db.commit()
+    _flash(request, f"Subformas salvas: {sum(1 for v in mapa.values() if v.strip())} fixada(s).")
+    return RedirectResponse("/formas/subformas", status_code=303)
+
+
 @app.post("/planejar/mover")
 def planejar_mover(dados: dict = Body(...), db: Session = Depends(get_db)):
     r = db.get(RevisaoProg, int(dados["rev"])) or _404()

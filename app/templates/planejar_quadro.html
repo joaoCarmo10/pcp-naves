@@ -26,6 +26,7 @@
     <a class="botao-sec" href="/planejar/materiais?de={{ de.isoformat() }}&ate={{ ate.isoformat() }}" title="Quanto de cada material (luva, neoprene, consolo, aço, concreto...) as peças programadas no período precisam">Materiais</a>
     <a class="botao-sec" href="/planejar/proxima" title="Quadro virtual da semana que vem: atrasadas da semana atual na frente, recalculado com o que foi fabricado; e-mail de sábado">Próxima semana</a>
     <a class="botao-sec" href="/planejar/exportar?rev={{ r.id }}&de={{ de.isoformat() }}&ate={{ ate.isoformat() }}">Exportar planilha</a>
+    <a class="botao-sec" href="/planejar/plannix?rev={{ r.id }}&de={{ de.isoformat() }}&ate={{ ate.isoformat() }}" title="Arquivo no modelo de importação do Plannix (OBRA, ETAPA, PEÇA, SUBFORMA, QUANTIDADE, DATA, OBSERVAÇÃO) com as peças do período. Linha amarela = falta subforma ou obra: confira em Fôrmas e naves &gt; Subformas do Plannix">Upload Plannix</a>
     <button type="button" class="sec" onclick="window.print()">Imprimir</button>
     <a class="botao-sec" href="/planejar?visao=dia&rev={{ r.id }}&dia={{ de.isoformat() }}">Layout das naves (1 dia)</a>
     <a class="botao-sec" href="/planejar/premissas">Premissas</a>{% endif %}

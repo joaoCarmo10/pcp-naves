@@ -855,7 +855,7 @@ def test_replanejamento_automatico(cliente):
     cab = [c.value for c in load_workbook(_io.BytesIO(x.content))["N1 + N3"][3]]
     assert {"ARMAÇÃO", "AÇO FROUXO (kg)", "PROTENSÃO", "AÇO ATIVO (kg)", "Realizado", "O que houve"} <= set(cab)
     wbx = load_workbook(_io.BytesIO(x.content))
-    assert wbx.sheetnames == ["RESUMO", "N1 + N3", "N2", "GANTT FÔRMAS", "REMANEJAMENTO", "PENDÊNCIAS", "FÔRMAS", "PREMISSAS"]
+    assert wbx.sheetnames == ["RESUMO", "N1 + N3", "N2", "GANTT FÔRMAS", "REMANEJAMENTO", "PENDÊNCIAS", "FÔRMAS", "PREMISSAS", "UPLOAD PLANNIX"]
     imp = pg.importar_programacao(db, x.content, "replanejada.xlsx")          # a planilha volta para o app
     assert imp.resumo["linhas"] == sum(1 for i in nova.itens if i.data >= date(2026, 11, 24))
     r = cliente.post(f"/planejar/replanejamento/{rid}/publicar", follow_redirects=False)   # publicar = aprovar em Rascunhos
@@ -2340,6 +2340,32 @@ def test_rascunhos_feriado_e_aprovacao(cliente, monkeypatch):
     hq = cliente.get(f"/planejar?rev={of_id}&de=2026-12-07&ate=2026-12-12").text
     assert "plano oficial" in hq and "Ajustar este período num rascunho" in hq and "Feriado na Bahia" in hq
     assert '<option>CA-70 Ø25,0</option>' in hq and 'data-cods="1002"' in hq and '"1002": ["CA-70' in hq     # marcar aço no quadro
+    # upload da programação no Plannix: subforma aprendida do bip de fôrma da peça
+    from app.models import EtapaBip
+    from datetime import datetime
+    db2 = SessionLocal()
+    db2.add(EtapaBip(codigo="1002", etapa="FORMA", forma="FA-20X60A", quando=datetime(2026, 12, 1, 9, 0)))
+    db2.commit()
+    from app import planilha_prog
+    import io as _io
+    from openpyxl import load_workbook
+    conteudo, n, sem = planilha_prog.gerar_upload(db2, db2.get(RevisaoProg, of_id), date(2026, 12, 7))
+    ws = load_workbook(_io.BytesIO(conteudo)).active
+    assert [c.value for c in ws[1]] == ["OBRA", "ETAPA", "PEÇA", "SUBFORMA", "QUANTIDADE", "DATA", "OBSERVAÇÃO"]
+    vr1 = [[c.value for c in r] for r in ws.iter_rows(min_row=2) if r[2].value == "VR1"]
+    assert vr1 and vr1[0][3] == "FA-20X60A" and vr1[0][4] == 1 and vr1[0][5].date() == date(2026, 12, 7) and vr1[0][6] == "-"
+    db2.close()
+    x = cliente.get(f"/planejar/plannix?rev={of_id}&de=2026-12-07&ate=2026-12-12")
+    assert x.status_code == 200 and x.content[:2] == b"PK"
+    hs = cliente.get("/formas/subformas").text
+    assert "FA-20X60A (1)" in hs
+    rr = cliente.post("/formas/subformas/salvar", data={"sf_N3F1": "FA-20X60B"}, follow_redirects=False)
+    assert rr.status_code == 303, (rr.status_code, rr.text[:300])
+    db2 = SessionLocal()
+    conteudo, n, sem = planilha_prog.gerar_upload(db2, db2.get(RevisaoProg, of_id), date(2026, 12, 7))
+    ws = load_workbook(_io.BytesIO(conteudo)).active
+    assert [r[3].value for r in ws.iter_rows(min_row=2) if r[2].value == "VR1"] == ["FA-20X60B"]      # fixada vale sobre o histórico
+    db2.close()
     assert '"fonte": "Plannix", "n": 3, "produto": "CP 190 RB 7 fios - 9,5 mm"' in hq                 # cordoalhas no card
     assert "Atrasadas (1)" in hq and '"atras_desde": "2026-12-01"' in hq and '"atras_forma": "N1 - F4 40x40 (16m)"' in hq   # botão atrasadas
     # gera o rascunho da próxima semana

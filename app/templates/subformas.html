@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block titulo %}Subformas do Plannix | PCP Naves{% endblock %}
+{% block corpo %}
+<div class="filtros"><div style="flex:1"><h1>Subformas do Plannix</h1>
+  <p class="sub" style="margin:0">Qual subforma do Plannix cada fôrma do app usa na planilha de upload da programação. A sugestão vem do histórico: peça programada no app nesta fôrma e com bip de fôrma ou concretagem no Plannix naquela subforma. Fixe só onde a sugestão estiver errada ou vazia; a fixada vale sobre o histórico.</p></div>
+  <a class="botao-sec" href="/formas">Voltar</a></div>
+{% if flash %}<p class="meta">{{ flash }}</p>{% endif %}
+<form method="post" action="/formas/subformas/salvar">
+<datalist id="dl-sf">{% for t in todas %}<option value="{{ t }}">{% endfor %}</datalist>
+<table class="tabela" style="max-width:1100px">
+  <thead><tr><th>Nave</th><th>Fôrma</th><th>Seção</th><th>Histórico (peças)</th><th>Por seção</th><th>Fixar subforma</th></tr></thead>
+  <tbody>
+  {% for l in linhas %}<tr>
+    <td>{{ l.f.nave }}</td><td>{{ l.f.nome }}</td><td>{{ l.f.secao }}{% if l.f.secoes_aceitas %}<br><span class="meta">aceita {{ l.f.secoes_aceitas }}</span>{% endif %}</td>
+    <td>{% for s, n in l.sug %}<span class="{{ '' if loop.first else 'meta' }}">{{ s }} ({{ n }})</span>{{ "<br>"|safe if not loop.last }}{% else %}<span class="meta">sem histórico</span>{% endfor %}</td>
+    <td class="meta">{% for sec, (s, n) in l.secoes %}{{ sec }}: {{ s }}{{ "<br>"|safe if not loop.last }}{% endfor %}</td>
+    <td>{% if pode %}<input name="sf_{{ l.f.codigo }}" list="dl-sf" value="{{ l.fixada }}" placeholder="{{ l.sug[0][0] if l.sug else 'ex.: FA-40X40A' }}" style="width:150px" aria-label="Subforma fixada para {{ l.f.nome }}">{% else %}{{ l.fixada }}{% endif %}
+      {% for sec, v in l.fix_sec.items() %}<br><span class="meta">{{ sec }}: <input name="sf_{{ l.f.codigo }}|{{ sec }}" list="dl-sf" value="{{ v }}" style="width:120px"></span>{% endfor %}</td>
+  </tr>{% endfor %}
+  </tbody>
+</table>
+{% if pode %}<p><button type="submit">Salvar</button> <span class="meta">Em branco = usa o histórico.</span></p>{% endif %}
+</form>
+{% endblock %}

@@ -461,7 +461,13 @@ def gerar(db: Session, rev: RevisaoProg, inicio: date | None = None) -> bytes:
         k += 1
     _imprimir(wq, per, "portrait", titulo_linhas=False)
 
-    wb._sheets = [wb[n] for n in ["RESUMO", "N1 + N3", "N2", "GANTT FÔRMAS", "REMANEJAMENTO", "PENDÊNCIAS", "FÔRMAS", "PREMISSAS"]]
+    # integração com o Plannix: mesmas peças, no modelo de upload (a aba pode ser copiada para o arquivo de importação)
+    try:
+        _aba_upload(wb.create_sheet("UPLOAD PLANNIX"), linhas_upload(db, itens)[0])
+    except Exception:       # cadastro de subforma estranho não derruba a planilha da programação
+        pass
+    wb._sheets = [wb[n] for n in ["RESUMO", "N1 + N3", "N2", "GANTT FÔRMAS", "REMANEJAMENTO", "PENDÊNCIAS", "FÔRMAS", "PREMISSAS"]
+                  + (["UPLOAD PLANNIX"] if "UPLOAD PLANNIX" in wb.sheetnames else [])]
     wb.active = 0
     for s in wb.worksheets:
         s.sheet_properties.tabColor = {"RESUMO": "1F3864", "N1 + N3": "2F5597", "N2": "2F5597", "GANTT FÔRMAS": "2F5597"}.get(s.title, "A6A6A6")
@@ -470,3 +476,65 @@ def gerar(db: Session, rev: RevisaoProg, inicio: date | None = None) -> bytes:
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+# ===================== integração com o Plannix (upload da programação)
+UP_COLS = ["OBRA", "ETAPA", "PEÇA", "SUBFORMA", "QUANTIDADE", "DATA", "OBSERVAÇÃO"]
+
+
+def linhas_upload(db: Session, itens: list) -> tuple[list[list], int]:
+    """Linhas no modelo de importação do Plannix: obra (sigla), etapa, peça, subforma, quantidade, data, observação.
+    Soma a quantidade da mesma peça na mesma subforma e dia. Devolve também quantas linhas ficaram sem subforma."""
+    from .subformas import Resolvedor
+    res = Resolvedor(db)
+    cods = [i.codigo for i in itens if i.codigo]
+    pecas = {p.codigo: p for p in db.scalars(select(Peca).where(Peca.codigo.in_(cods or [""])))}
+    obras = {o.nome: o for o in db.scalars(select(Obra))}
+    agg: dict[tuple, list] = {}
+    for i in itens:
+        p = pecas.get(i.codigo or "")
+        o = p.obra if p else obras.get(i.obra)
+        sub, orig = res.de(i.forma, (p.secao if p else "") or i.secao or "")
+        k = ((o.sigla if o else "") or "", (o.etapa if o else "") or "", i.peca, sub, i.data)
+        x = agg.setdefault(k, [0, set()])
+        x[0] += i.qtd or 1
+        if not o:
+            x[1].add(f"obra '{i.obra}' sem cadastro")
+        if not sub:
+            x[1].add(f"sem subforma para {i.forma}")
+    linhas = [[k[0], k[1], k[2], k[3], v[0], k[4], "; ".join(sorted(v[1])) or "-"]
+              for k, v in sorted(agg.items(), key=lambda kv: (kv[0][4], kv[0][3], kv[0][0], chave_natural(kv[0][2])))]
+    return linhas, sum(1 for l in linhas if not l[3])
+
+
+def _aba_upload(ws, linhas: list[list]) -> None:
+    """Exatamente o modelo do Plannix: cabeçalho na linha 1, dados a partir da 2, sem título nem fórmulas."""
+    ws.append(UP_COLS)
+    for c in ws[1]:
+        c.font = Font(name=FN_, size=11, underline="single" if c.column == 1 else None)
+    falta = PatternFill("solid", fgColor="FFE699")
+    for l in linhas:
+        ws.append(l)
+        r = ws.max_row
+        ws.cell(r, 6).number_format = "DD/MM/YYYY"
+        if not l[3] or not l[0]:
+            for c in ws[r]:
+                c.fill = falta
+    for col, w in zip("ABCDEFG", (14, 34, 14, 16, 12, 12, 40)):
+        ws.column_dimensions[col].width = w
+
+
+def gerar_upload(db: Session, rev: RevisaoProg, inicio: date | None = None, fim: date | None = None) -> tuple[bytes, int, int]:
+    """Arquivo só com a planilha de integração (uma aba), pronto para o upload no Plannix."""
+    ini = inicio or rev.inicio
+    itens = [i for i in rev.itens if i.data >= ini and (not fim or i.data <= fim)]
+    feitas = set(db.scalars(select(Peca.codigo).where(Peca.codigo.in_([i.codigo for i in itens if i.codigo] or [""]), Peca.fabricada.is_(True))))
+    itens = [i for i in itens if not (i.codigo and i.codigo in feitas)]
+    linhas, sem = linhas_upload(db, itens)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Planilha1"
+    _aba_upload(ws, linhas)
+    b = io.BytesIO()
+    wb.save(b)
+    return b.getvalue(), len(linhas), sem
