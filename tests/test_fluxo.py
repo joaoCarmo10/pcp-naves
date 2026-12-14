@@ -2366,6 +2366,24 @@ def test_rascunhos_feriado_e_aprovacao(cliente, monkeypatch):
     ws = load_workbook(_io.BytesIO(conteudo)).active
     assert [r[3].value for r in ws.iter_rows(min_row=2) if r[2].value == "VR1"] == ["FA-20X60B"]      # fixada vale sobre o histórico
     db2.close()
+    # catálogo e programação do Plannix (subformas.sql): a programação vale mais que o bip
+    corpo = "Fonte\tSubforma\tForma\tSeção\tComprimento\tDesativada\tCódigo\tData\nCAT\tN3 - S1\tN3 - F1\t20X60\t18\t0\t\t\nPROG\tN3 - S1\tN3 - F1\t\t\t\t1002\t2026-12-01\n"
+    import hashlib
+    from app.models import Config
+    db2 = SessionLocal()
+    if not db2.get(Config, "sync_token"):
+        db2.add(Config(chave="sync_token", valor=hashlib.sha256(b"tk").hexdigest()))
+        db2.commit()
+    db2.close()
+    rr = cliente.post("/api/subformas", content=corpo.encode("latin-1"), headers={"Authorization": "Bearer tk"}).json()
+    assert rr["ok"] and rr["catalogo"] == 1 and rr["programadas"] == 1
+    cliente.post("/formas/subformas/salvar", data={"sf_N3F1": ""})
+    db2 = SessionLocal()
+    conteudo, n, sem = planilha_prog.gerar_upload(db2, db2.get(RevisaoProg, of_id), date(2026, 12, 7))
+    ws = load_workbook(_io.BytesIO(conteudo)).active
+    assert [r[3].value for r in ws.iter_rows(min_row=2) if r[2].value == "VR1"] == ["N3 - S1"]
+    db2.close()
+    assert "1 subformas e 1 peças programadas" in cliente.get("/formas/subformas").text
     assert '"fonte": "Plannix", "n": 3, "produto": "CP 190 RB 7 fios - 9,5 mm"' in hq                 # cordoalhas no card
     assert "Atrasadas (1)" in hq and '"atras_desde": "2026-12-01"' in hq and '"atras_forma": "N1 - F4 40x40 (16m)"' in hq   # botão atrasadas
     # gera o rascunho da próxima semana

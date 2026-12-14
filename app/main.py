@@ -135,7 +135,7 @@ async def contato_do_pc(request: Request, call_next):
     """Toda chamada aceita do PC da fábrica (Plannix, Autodoc, pranchas) conta como contato, mesmo quando os dados não
     mudaram. Guarda também a hora do relógio do notebook (cabeçalho X-PC-Hora), quando o script manda."""
     resp = await call_next(request)
-    if request.url.path.startswith(("/api/plannix", "/api/autodoc", "/api/complementos", "/api/email", "/api/aco", "/api/montagem", "/api/qualidade", "/api/etapas", "/api/estoque")) and resp.status_code < 400:
+    if request.url.path.startswith(("/api/plannix", "/api/autodoc", "/api/complementos", "/api/email", "/api/aco", "/api/montagem", "/api/qualidade", "/api/etapas", "/api/estoque", "/api/subformas")) and resp.status_code < 400:
         try:
             with SessionLocal() as db:
                 _cfg_grava(db, "pc_contato", datetime.now(plannix.BAHIA).replace(tzinfo=None).isoformat(timespec="seconds"))
@@ -157,7 +157,7 @@ async def exige_login(request: Request, call_next):
     request.state.usuario = None
     request.state.niveis = {m: 2 for m in acesso.MODULOS}
     request.state.nivel_pagina = 2
-    if not SENHA or caminho.startswith(("/static", "/login", "/saude", "/armador/", "/api/plannix", "/api/autodoc", "/api/complementos", "/api/email", "/api/aco", "/api/montagem", "/api/qualidade", "/api/etapas", "/api/estoque")):
+    if not SENHA or caminho.startswith(("/static", "/login", "/saude", "/armador/", "/api/plannix", "/api/autodoc", "/api/complementos", "/api/email", "/api/aco", "/api/montagem", "/api/qualidade", "/api/etapas", "/api/estoque", "/api/subformas")):
         return await call_next(request)
     quer_json = "application/json" in request.headers.get("content-type", "") or request.headers.get("accept", "").startswith("application/json")
     with SessionLocal() as db:
@@ -1650,6 +1650,32 @@ async def etapas_automatica(request: Request, db: Session = Depends(get_db)):
     return {"ok": True, "bips": r["bips"], "pecas": r["pecas"], "equipes": r["equipes"]}
 
 
+@app.post("/api/subformas")
+async def subformas_automatica(request: Request, db: Session = Depends(get_db)):
+    """Catálogo de subformas e programação do Plannix por peça (subformas.sql), para a planilha de upload."""
+    import gzip
+    from . import subformas as sf
+    if not _token_pc_ok(request, db):
+        return JSONResponse({"ok": False, "erro": "Token inválido. Gere um novo em Importar dados."}, status_code=401)
+    conteudo = await request.body()
+    if request.headers.get("content-encoding", "") == "gzip":
+        conteudo = gzip.decompress(conteudo)
+    try:
+        r = sf.importar(db, conteudo)
+    except Exception as e:
+        db.rollback()
+        return JSONResponse({"ok": False, "erro": str(e)[:300]}, status_code=400 if isinstance(e, ValueError) else 500)
+    _cfg_grava(db, "subformas_banco", json.dumps({"quando": datetime.now(plannix.BAHIA).strftime("%d/%m/%Y %H:%M"), **r}, ensure_ascii=False))
+    _cfg_grava(db, "subformas_erro", "")
+    db.commit()
+    return {"ok": True, **r}
+
+
+@app.post("/api/subformas/erro")
+async def subformas_erro(request: Request, db: Session = Depends(get_db)):
+    return await _erro_consulta(request, db, "subformas_erro")
+
+
 @app.post("/api/estoque")
 async def estoque_automatica(request: Request, db: Session = Depends(get_db)):
     """Estoque de aço do Plannix (entradas, movimentos, saldos e consumo), lido pelo notebook (estoque.sql)."""
@@ -2563,7 +2589,10 @@ def planejar_plannix(rev: int, de: str, ate: str = "", db: Session = Depends(get
 def formas_subformas(request: Request, db: Session = Depends(get_db)):
     from . import subformas as sf
     linhas = sf.tabela(db)
-    return tpl.TemplateResponse(request, "subformas.html", {"linhas": linhas, "todas": sf.aprendidas(db)["todas"],
+    apr = sf.aprendidas(db)
+    return tpl.TemplateResponse(request, "subformas.html", {"linhas": linhas, "todas": apr["todas"], "info": apr["info"],
+                                                            "banco": json.loads(_cfg(db, "subformas_banco") or "null"),
+                                                            "erro": json.loads(_cfg(db, "subformas_erro") or "null"),
                                                             "flash": request.session.pop("flash", None), "pode": request.state.nivel_pagina >= 2})
 
 

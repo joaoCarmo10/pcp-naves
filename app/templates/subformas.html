@@ -5,8 +5,9 @@
   <p class="sub" style="margin:0">Qual subforma do Plannix cada fôrma do app usa na planilha de upload da programação. A sugestão vem do histórico: peça programada no app nesta fôrma e com bip de fôrma ou concretagem no Plannix naquela subforma. Fixe só onde a sugestão estiver errada ou vazia; a fixada vale sobre o histórico.</p></div>
   <a class="botao-sec" href="/formas">Voltar</a></div>
 {% if flash %}<p class="meta">{{ flash }}</p>{% endif %}
+<p class="meta">{% if banco %}Catálogo do Plannix lido em {{ banco.quando }}: {{ banco.catalogo }} subformas e {{ banco.programadas }} peças programadas nos últimos 240 dias (a sugestão usa a programação do Plannix).{% else %}Ainda sem o catálogo do Plannix (subformas.sql): a sugestão usa só os bips de fôrma e concretagem, onde muita peça cai na subforma genérica da nave.{% endif %}{% if erro and erro.erro %} <b style="color:#b3261e">Última leitura falhou em {{ erro.quando }}: {{ erro.erro }}</b>{% endif %}</p>
 <form method="post" action="/formas/subformas/salvar">
-<datalist id="dl-sf">{% for t in todas %}<option value="{{ t }}">{% endfor %}</datalist>
+<datalist id="dl-sf">{% for t in todas %}<option value="{{ t }}">{{ (info.get(t) or {}).get('forma', '') }}{{ ' · ' ~ info[t].secao if info.get(t) and info[t].secao }}</option>{% endfor %}</datalist>
 <table class="tabela" style="max-width:1100px">
   <thead><tr><th>Nave</th><th>Fôrma</th><th>Seção</th><th>Histórico (peças)</th><th>Por seção</th><th>Fixar subforma</th></tr></thead>
   <tbody>

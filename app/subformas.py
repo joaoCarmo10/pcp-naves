@@ -40,12 +40,46 @@ def gravar(db: Session, mapa: dict[str, str]) -> None:
     db.add(c)
 
 
+def importar(db: Session, conteudo: bytes) -> dict:
+    """subformas.sql: catálogo (CAT) e programação do Plannix por peça (PROG)."""
+    import io
+    import pandas as pd
+    df = pd.read_csv(io.StringIO(conteudo.decode("latin-1")), sep="\t", dtype=str, keep_default_na=False, quoting=3)
+    if "Fonte" not in df.columns or "Subforma" not in df.columns:
+        raise ValueError("Arquivo de subformas sem as colunas Fonte e Subforma.")
+    cat, prog = [], {}
+    for r in df.to_dict("records"):
+        nome = str(r.get("Subforma", "")).strip().upper()
+        if not nome:
+            continue
+        if r["Fonte"] == "CAT":
+            cat.append({"nome": nome, "forma": str(r.get("Forma", "")).strip(), "secao": str(r.get("Seção", "")).strip(),
+                        "comp": str(r.get("Comprimento", "")).strip(), "off": str(r.get("Desativada", "0")).strip() in ("1", "1.0")})
+        elif r["Fonte"] == "PROG" and str(r.get("Código", "")).strip():
+            prog[str(r["Código"]).strip()] = nome          # ordenado por data: fica a última
+    c = db.get(Config, "subformas_plannix_cat") or Config(chave="subformas_plannix_cat")
+    c.valor = json.dumps({"cat": cat, "prog": prog}, ensure_ascii=False)
+    db.add(c)
+    return {"linhas": len(df), "catalogo": len(cat), "programadas": len(prog)}
+
+
+def catalogo(db: Session) -> dict:
+    c = db.get(Config, "subformas_plannix_cat")
+    try:
+        return json.loads(c.valor) if c and c.valor else {"cat": [], "prog": {}}
+    except ValueError:
+        return {"cat": [], "prog": {}}
+
+
 def aprendidas(db: Session) -> dict:
-    """Contagem fôrma do app -> subforma do Plannix, pelo histórico (programado no app x bip no Plannix)."""
+    """Contagem fôrma do app -> subforma do Plannix: pela programação do Plannix (subformas.sql) quando houver;
+    senão pelo bip de fôrma ou concretagem. A mesma peça, programada no app numa fôrma e no Plannix numa subforma."""
+    cat = catalogo(db)
     sub: dict[str, str] = {}
     for cod, nome in db.execute(select(EtapaBip.codigo, EtapaBip.forma).where(EtapaBip.etapa.in_(ETAPAS_FORMA), EtapaBip.forma != "")
                                 .order_by(EtapaBip.quando)):
         sub[cod] = nome.strip().upper()
+    sub.update(cat.get("prog") or {})       # a programação do Plannix vale mais que o bip
     formas = list(db.scalars(select(Forma)))
     cache: dict[str, str | None] = {}
 
@@ -71,7 +105,9 @@ def aprendidas(db: Session) -> dict:
             continue
         por_forma[fc][sub[cod]] += 1
         por_secao[f"{fc}|{_sec(secao.get(cod, ''))}"][sub[cod]] += 1
-    return {"forma": por_forma, "secao": por_secao, "todas": sorted(set(sub.values()))}
+    ativas = [x["nome"] for x in cat.get("cat") or [] if not x.get("off")]
+    return {"forma": por_forma, "secao": por_secao, "todas": sorted(set(ativas) or set(sub.values())),
+            "info": {x["nome"]: x for x in cat.get("cat") or []}}
 
 
 class Resolvedor:
