@@ -2264,7 +2264,14 @@ def planejar_quadro(request: Request, rev: int | None, de: str | None, ate: str 
     q = pl.quadro(db, r, dias) if r else {"naves": [], "tot": {}, "vol": {}}
     falt = pl.faltantes(db, r) if r else []
     ac = pl.acumulado(db, r, dias, hoje) if r else None
-    return tpl.TemplateResponse(request, "planejar_quadro.html", {
+    cods_q = [c for n in q["naves"] for l in n.get("linhas", []) for cel in l.get("cels", []) for g in cel["g"] for c in g.get("cods", [])]
+    try:
+        aco_cod = pl.acos_por_codigo(db, cods_q + [c for g in falt for c in g.get("codigos", [])])
+    except Exception:       # cadastro de aço estranho não derruba o quadro
+        aco_cod = {}
+    from .estoque_aco import _ordem_nome, _ordem
+    mats_aco = sorted({m for v in aco_cod.values() for m in v}, key=lambda m: _ordem(*_ordem_nome(m)))
+    return tpl.TemplateResponse(request, "planejar_quadro.html", {"aco_cod": aco_cod, "mats_aco": mats_aco,
         "r": r, "revs": _revisoes(db), "de": d0, "ate": d1, "dias": dias, "q": q, "falt": falt, "hoje": hoje, "ac": ac, "reorg": pl.tem_reorg(r.id) if r else False, "sab_ok": pl.sabados_trabalhados(db),
         "feriados": pl.feriados(db), "msg": request.query_params.get("msg", "")[:300], "n_rasc": len(__import__("app.rascunhos", fromlist=["lista"]).lista(db)),
         "obras": sorted({g["obra"] for g in falt}), "produtos": sorted({g["produto"] for g in falt}),

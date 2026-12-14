@@ -2325,6 +2325,7 @@ def test_rascunhos_feriado_e_aprovacao(cliente, monkeypatch):
     from app.models import AcoPeca
     db.add(AcoPeca(codigo="1003", itens=[{"origem": "peca", "tipo": "CP", "bitola": "9.5", "produto": "CP 190 RB 7 fios - 9,5 mm",
                                           "prot": True, "kg": 8.9, "compr": 2022, "pos": 1, "qtd": 3}]))
+    db.add(AcoPeca(codigo="1002", itens=[{"origem": "peca", "tipo": "CA-70", "bitola": "25.0", "kg": 40.0, "prot": False}]))
     db.commit()
     of_id = of.id
     # dias sem produção
@@ -2338,6 +2339,7 @@ def test_rascunhos_feriado_e_aprovacao(cliente, monkeypatch):
     assert not j["ok"] and "não se edita" in j["erro"]
     hq = cliente.get(f"/planejar?rev={of_id}&de=2026-12-07&ate=2026-12-12").text
     assert "plano oficial" in hq and "Ajustar este período num rascunho" in hq and "Feriado na Bahia" in hq
+    assert '<option>CA-70 Ø25,0</option>' in hq and 'data-cods="1002"' in hq and '"1002": ["CA-70' in hq     # marcar aço no quadro
     assert '"fonte": "Plannix", "n": 3, "produto": "CP 190 RB 7 fios - 9,5 mm"' in hq                 # cordoalhas no card
     assert "Atrasadas (1)" in hq and '"atras_desde": "2026-12-01"' in hq and '"atras_forma": "N1 - F4 40x40 (16m)"' in hq   # botão atrasadas
     # gera o rascunho da próxima semana

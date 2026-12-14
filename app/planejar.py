@@ -401,8 +401,10 @@ def quadro(db: Session, rev: RevisaoProg, dias: list[date]) -> dict:
         for i in its:
             k = (i.obra, i.peca)
             x = g.setdefault(k, {"obra": i.obra, "peca": i.peca, "ids": [], "qtd": 0, "fab": 0, "comp": i.comprimento,
-                                 "secao": i.secao, "obs": i.obs, "desenho": desenho(i)})
+                                 "secao": i.secao, "obs": i.obs, "desenho": desenho(i), "cods": []})
             x["ids"].append(i.id)
+            if i.codigo:
+                x["cods"].append(i.codigo)
             x["qtd"] += i.qtd
             x["fab"] += i.qtd if i.codigo in fab else 0
         return sorted(g.values(), key=lambda x: (x["obra"], chave_natural(x["peca"])))
@@ -830,3 +832,21 @@ def desfazer_reorg(db: Session, rev: RevisaoProg) -> int:
     db.commit()
     arq.unlink()
     return n
+
+
+def acos_por_codigo(db: Session, cods) -> dict[str, list[str]]:
+    """Materiais de aço de cada peça (cadastro do Plannix), no mesmo nome da tela de estoque: 'CA-70 Ø25,0'."""
+    from .estoque_aco import _aco
+    from .models import AcoPeca
+    cods = sorted({c for c in cods if c})
+    out: dict[str, list[str]] = {}
+    for k in range(0, len(cods), 900):
+        for a in db.scalars(select(AcoPeca).where(AcoPeca.codigo.in_(cods[k:k + 900]))):
+            ms = set()
+            for it in a.itens or []:
+                m = _aco(it.get("tipo"), it.get("bitola")) if it.get("kg") else None
+                if m:
+                    ms.add(m[1])
+            if ms:
+                out[a.codigo] = sorted(ms)
+    return out
